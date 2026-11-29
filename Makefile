@@ -19,9 +19,7 @@ include deploy.mk
 
 .PHONY: tools
 tools: ## Install development and migration tools
-	@go install github.com/pressly/goose/v3/cmd/goose@latest
-	@go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
-	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+	@mise install
 	@uv tool install ansible-core --with passlib --with bcrypt
 
 .PHONY: deps

@@ -10,11 +10,11 @@ Course registration and admin CRM for DWB: public registration forms with Culqi 
 
 ## Development Run
 
-Requires Podman, Make, Go, Bun and uv.
+Requires Podman, Make and [mise](https://mise.jdx.dev); `make tools` installs the pinned Go, Bun, sqlc, goose, golangci-lint and uv from `mise.toml`.
 
 ```sh
 cp .env.example .local.env    # fill in Zoho and Culqi values
-make tools              # goose, sqlc, golangci-lint, ansible
+make tools              # mise install, ansible
 make deps               # go mod tidy, sqlc generate, bun i
 make migrate_up         # creates local/db_data/main.db
 make run                # starts the local stack
