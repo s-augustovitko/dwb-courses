@@ -25,6 +25,6 @@
     "solid-devtools": "^0.34.3",
     "typescript": "^7.0.2",
     "vite": "^7.1.4",
-    "vite-plugin-solid": "^2.11.14"
+    "vite-plugin-solid": "^2.11.17"
   }
 }
