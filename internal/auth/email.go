@@ -7,6 +7,7 @@ import (
 	"github.com/matcornic/hermes/v2"
 
 	"dwb-courses/internal/api"
+	"dwb-courses/internal/mail"
 )
 
 type emailDataCreateUser struct {
@@ -22,63 +23,26 @@ func sendCreateUserEmail(
 	deps api.MailDeps,
 	userData emailDataCreateUser,
 ) error {
-	body, err := deps.Mailer().
-		GenerateHTML(buildCreateUserEmail(deps, userData))
-	if err != nil {
-		return err
-	}
-
-	return api.SendEmail(ctx, deps, userData.Email, createUserSubject, body)
-}
-
-func buildCreateUserEmail(
-	deps api.MailDeps,
-	userData emailDataCreateUser,
-) hermes.Email {
-	return hermes.Email{
-		Body: hermes.Body{
-			Name:      userData.Name,
-			Greeting:  deps.Cfg().Email.Greeting,
-			Signature: deps.Cfg().Email.Signature,
-			Intros: []string{
-				"¡Bienvenido a DWB Admin! " +
-					"Estamos muy emocionados de tenerte a bordo",
-			},
-			Dictionary: []hermes.Entry{
-				{Key: "Usuario", Value: userData.Email},
-				{Key: "Contraseña", Value: userData.Password},
-			},
-			Actions: []hermes.Action{
-				{
-					Instructions: "Para comenzar con tu cuenta, " +
-						"por favor haz clic aquí:",
-					Button: hermes.Button{
-						Color:     deps.Cfg().Templates.PrimaryColor,
-						TextColor: deps.Cfg().Templates.OnPrimaryColor,
-						Text:      "Entra a tu cuenta",
-						Link: deps.Cfg().Email.Link +
-							deps.Cfg().Templates.AdminPath,
-					},
-					InviteCode: "",
-				},
-			},
-			Outros: []string{
-				fmt.Sprintf(
-					"¿Necesitas ayuda o tienes alguna pregunta? "+
-						"Manda un correo a %s y con gusto te ayudaremos.",
-					deps.Cfg().Email.Reply,
-				),
-			},
-
-			Table: hermes.Table{
-				Data: [][]hermes.Entry{},
-				Columns: hermes.Columns{
-					CustomWidth:     map[string]string{},
-					CustomAlignment: map[string]string{},
-				},
-			},
-			Title:        "",
-			FreeMarkdown: "",
+	err := deps.Mailer().SendEmail(ctx, mail.Content{
+		To:      userData.Email,
+		Subject: createUserSubject,
+		Name:    userData.Name,
+		Intros: []string{
+			"¡Bienvenido a DWB Admin! " +
+				"Estamos muy emocionados de tenerte a bordo",
 		},
+		Details: []hermes.Entry{
+			{Key: "Usuario", Value: userData.Email},
+			{Key: "Contraseña", Value: userData.Password},
+		},
+		Table:      nil,
+		ActionText: "Entra a tu cuenta",
+		Link:       deps.Cfg().Email.Link + api.AdminPath,
+		QRPNG:      nil,
+	})
+	if err != nil {
+		return fmt.Errorf("send welcome email: %w", err)
 	}
+
+	return nil
 }

@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -11,6 +13,12 @@ import (
 	"dwb-courses/internal/database"
 	"dwb-courses/internal/pricing"
 	"dwb-courses/internal/validate"
+)
+
+// ErrIncompleteOrder means an order update did not list every active session
+// of the form.
+var ErrIncompleteOrder = errors.New(
+	"the order must list every active session of the form",
 )
 
 // Router registers session routes.
@@ -33,8 +41,8 @@ type server struct {
 
 // CommonFields holds the session fields shared by create and update.
 type CommonFields struct {
-	Name        string                `json:"name"        validate:"required,max=100"`
-	HintText    string                `json:"hintText"    validate:"max=64"`
+	Name        string                `json:"name"        validate:"required,max=100,trimmed,singleline"`
+	HintText    string                `json:"hintText"    validate:"max=64,trimmed,singleline"`
 	SessionDate time.Time             `json:"sessionDate" validate:"required"`
 	Prices      []validate.PriceField `json:"prices"      validate:"required,max=20,unique=CurrencyCode,dive"`
 }
@@ -67,17 +75,30 @@ func sessionResFromDB(
 func replacePrices(
 	ctx context.Context,
 	q *database.Queries,
-	formID, sessionID []byte,
+	item validate.FormItemPath,
 	prices []validate.PriceField,
 ) error {
-	return pricing.ReplacePrices(ctx, q, formID, prices,
-		func() error { return q.DeleteSessionPrices(ctx, sessionID) },
-		func(price validate.PriceField) error {
+	sessionID := item.ID[:]
+
+	err := pricing.ReplacePrices(ctx, q, pricing.Replacement{
+		FormID:    item.FormID[:],
+		Prices:    prices,
+		DeleteAll: func() error { return q.DeleteSessionPrices(ctx, sessionID) },
+		InsertOne: func(price validate.PriceField) error {
 			return q.InsertSessionPrice(ctx, database.InsertSessionPriceParams{
 				SessionID:    sessionID,
 				CurrencyCode: price.CurrencyCode,
 				AmountCents:  price.AmountCents,
 			})
 		},
-	)
+	})
+	if err != nil {
+		return fmt.Errorf(
+			"replace prices of session %s: %w",
+			api.UUIDString(sessionID),
+			err,
+		)
+	}
+
+	return nil
 }

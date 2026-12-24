@@ -1,13 +1,8 @@
 [
 	{
-		"name": "Afghanistan",
+		"name": "Afganistán",
 		"dialCode": "+93",
 		"code": "AF"
-	},
-	{
-		"name": "Aland Islands",
-		"dialCode": "+358",
-		"code": "AX"
 	},
 	{
 		"name": "Albania",
@@ -15,14 +10,9 @@
 		"code": "AL"
 	},
 	{
-		"name": "Algeria",
-		"dialCode": "+213",
-		"code": "DZ"
-	},
-	{
-		"name": "American Samoa",
-		"dialCode": "+1684",
-		"code": "AS"
+		"name": "Alemania",
+		"dialCode": "+49",
+		"code": "DE"
 	},
 	{
 		"name": "Andorra",
@@ -35,19 +25,34 @@
 		"code": "AO"
 	},
 	{
-		"name": "Anguilla",
+		"name": "Anguila",
 		"dialCode": "+1264",
 		"code": "AI"
 	},
 	{
-		"name": "Antarctica",
+		"name": "Antártida",
 		"dialCode": "+672",
 		"code": "AQ"
 	},
 	{
-		"name": "Antigua and Barbuda",
+		"name": "Antigua y Barbuda",
 		"dialCode": "+1268",
 		"code": "AG"
+	},
+	{
+		"name": "Antillas Neerlandesas",
+		"dialCode": "+599",
+		"code": "AN"
+	},
+	{
+		"name": "Arabia Saudita",
+		"dialCode": "+966",
+		"code": "SA"
+	},
+	{
+		"name": "Argelia",
+		"dialCode": "+213",
+		"code": "DZ"
 	},
 	{
 		"name": "Argentina",
@@ -75,7 +80,7 @@
 		"code": "AT"
 	},
 	{
-		"name": "Azerbaijan",
+		"name": "Azerbaiyán",
 		"dialCode": "+994",
 		"code": "AZ"
 	},
@@ -85,12 +90,7 @@
 		"code": "BS"
 	},
 	{
-		"name": "Bahrain",
-		"dialCode": "+973",
-		"code": "BH"
-	},
-	{
-		"name": "Bangladesh",
+		"name": "Bangladés",
 		"dialCode": "+880",
 		"code": "BD"
 	},
@@ -100,62 +100,57 @@
 		"code": "BB"
 	},
 	{
-		"name": "Belarus",
-		"dialCode": "+375",
-		"code": "BY"
+		"name": "Baréin",
+		"dialCode": "+973",
+		"code": "BH"
 	},
 	{
-		"name": "Belgium",
+		"name": "Bélgica",
 		"dialCode": "+32",
 		"code": "BE"
 	},
 	{
-		"name": "Belize",
+		"name": "Belice",
 		"dialCode": "+501",
 		"code": "BZ"
 	},
 	{
-		"name": "Benin",
+		"name": "Benín",
 		"dialCode": "+229",
 		"code": "BJ"
 	},
 	{
-		"name": "Bermuda",
+		"name": "Bermudas",
 		"dialCode": "+1441",
 		"code": "BM"
 	},
 	{
-		"name": "Bhutan",
-		"dialCode": "+975",
-		"code": "BT"
+		"name": "Bielorrusia",
+		"dialCode": "+375",
+		"code": "BY"
 	},
 	{
-		"name": "Bolivia, Plurinational State of",
+		"name": "Bolivia",
 		"dialCode": "+591",
 		"code": "BO"
 	},
 	{
-		"name": "Bosnia and Herzegovina",
+		"name": "Bosnia y Herzegovina",
 		"dialCode": "+387",
 		"code": "BA"
 	},
 	{
-		"name": "Botswana",
+		"name": "Botsuana",
 		"dialCode": "+267",
 		"code": "BW"
 	},
 	{
-		"name": "Brazil",
+		"name": "Brasil",
 		"dialCode": "+55",
 		"code": "BR"
 	},
 	{
-		"name": "British Indian Ocean Territory",
-		"dialCode": "+246",
-		"code": "IO"
-	},
-	{
-		"name": "Brunei Darussalam",
+		"name": "Brunéi",
 		"dialCode": "+673",
 		"code": "BN"
 	},
@@ -175,39 +170,44 @@
 		"code": "BI"
 	},
 	{
-		"name": "Cambodia",
-		"dialCode": "+855",
-		"code": "KH"
+		"name": "Bután",
+		"dialCode": "+975",
+		"code": "BT"
 	},
 	{
-		"name": "Cameroon",
-		"dialCode": "+237",
-		"code": "CM"
-	},
-	{
-		"name": "Canada",
-		"dialCode": "+1",
-		"code": "CA"
-	},
-	{
-		"name": "Cape Verde",
+		"name": "Cabo Verde",
 		"dialCode": "+238",
 		"code": "CV"
 	},
 	{
-		"name": "Cayman Islands",
-		"dialCode": "+345",
-		"code": "KY"
+		"name": "Camboya",
+		"dialCode": "+855",
+		"code": "KH"
 	},
 	{
-		"name": "Central African Republic",
-		"dialCode": "+236",
-		"code": "CF"
+		"name": "Camerún",
+		"dialCode": "+237",
+		"code": "CM"
+	},
+	{
+		"name": "Canadá",
+		"dialCode": "+1",
+		"code": "CA"
+	},
+	{
+		"name": "Catar",
+		"dialCode": "+974",
+		"code": "QA"
 	},
 	{
 		"name": "Chad",
 		"dialCode": "+235",
 		"code": "TD"
+	},
+	{
+		"name": "Chequia",
+		"dialCode": "+420",
+		"code": "CZ"
 	},
 	{
 		"name": "Chile",
@@ -220,14 +220,14 @@
 		"code": "CN"
 	},
 	{
-		"name": "Christmas Island",
-		"dialCode": "+61",
-		"code": "CX"
+		"name": "Chipre",
+		"dialCode": "+357",
+		"code": "CY"
 	},
 	{
-		"name": "Cocos (Keeling) Islands",
-		"dialCode": "+61",
-		"code": "CC"
+		"name": "Ciudad del Vaticano",
+		"dialCode": "+379",
+		"code": "VA"
 	},
 	{
 		"name": "Colombia",
@@ -235,24 +235,24 @@
 		"code": "CO"
 	},
 	{
-		"name": "Comoros",
+		"name": "Comoras",
 		"dialCode": "+269",
 		"code": "KM"
 	},
 	{
-		"name": "Congo",
-		"dialCode": "+242",
-		"code": "CG"
+		"name": "Corea del Norte",
+		"dialCode": "+850",
+		"code": "KP"
 	},
 	{
-		"name": "Congo, The Democratic Republic of the Congo",
-		"dialCode": "+243",
-		"code": "CD"
+		"name": "Corea del Sur",
+		"dialCode": "+82",
+		"code": "KR"
 	},
 	{
-		"name": "Cook Islands",
-		"dialCode": "+682",
-		"code": "CK"
+		"name": "Costa de Marfil",
+		"dialCode": "+225",
+		"code": "CI"
 	},
 	{
 		"name": "Costa Rica",
@@ -260,12 +260,7 @@
 		"code": "CR"
 	},
 	{
-		"name": "Cote d'Ivoire",
-		"dialCode": "+225",
-		"code": "CI"
-	},
-	{
-		"name": "Croatia",
+		"name": "Croacia",
 		"dialCode": "+385",
 		"code": "HR"
 	},
@@ -275,24 +270,9 @@
 		"code": "CU"
 	},
 	{
-		"name": "Cyprus",
-		"dialCode": "+357",
-		"code": "CY"
-	},
-	{
-		"name": "Czech Republic",
-		"dialCode": "+420",
-		"code": "CZ"
-	},
-	{
-		"name": "Denmark",
+		"name": "Dinamarca",
 		"dialCode": "+45",
 		"code": "DK"
-	},
-	{
-		"name": "Djibouti",
-		"dialCode": "+253",
-		"code": "DJ"
 	},
 	{
 		"name": "Dominica",
@@ -300,17 +280,12 @@
 		"code": "DM"
 	},
 	{
-		"name": "Dominican Republic",
-		"dialCode": "+1849",
-		"code": "DO"
-	},
-	{
 		"name": "Ecuador",
 		"dialCode": "+593",
 		"code": "EC"
 	},
 	{
-		"name": "Egypt",
+		"name": "Egipto",
 		"dialCode": "+20",
 		"code": "EG"
 	},
@@ -320,9 +295,9 @@
 		"code": "SV"
 	},
 	{
-		"name": "Equatorial Guinea",
-		"dialCode": "+240",
-		"code": "GQ"
+		"name": "Emiratos Árabes Unidos",
+		"dialCode": "+971",
+		"code": "AE"
 	},
 	{
 		"name": "Eritrea",
@@ -330,52 +305,62 @@
 		"code": "ER"
 	},
 	{
+		"name": "Eslovaquia",
+		"dialCode": "+421",
+		"code": "SK"
+	},
+	{
+		"name": "Eslovenia",
+		"dialCode": "+386",
+		"code": "SI"
+	},
+	{
+		"name": "España",
+		"dialCode": "+34",
+		"code": "ES"
+	},
+	{
+		"name": "Estados Unidos",
+		"dialCode": "+1",
+		"code": "US"
+	},
+	{
 		"name": "Estonia",
 		"dialCode": "+372",
 		"code": "EE"
 	},
 	{
-		"name": "Ethiopia",
+		"name": "Esuatini",
+		"dialCode": "+268",
+		"code": "SZ"
+	},
+	{
+		"name": "Etiopía",
 		"dialCode": "+251",
 		"code": "ET"
 	},
 	{
-		"name": "Falkland Islands (Malvinas)",
-		"dialCode": "+500",
-		"code": "FK"
+		"name": "Filipinas",
+		"dialCode": "+63",
+		"code": "PH"
 	},
 	{
-		"name": "Faroe Islands",
-		"dialCode": "+298",
-		"code": "FO"
-	},
-	{
-		"name": "Fiji",
-		"dialCode": "+679",
-		"code": "FJ"
-	},
-	{
-		"name": "Finland",
+		"name": "Finlandia",
 		"dialCode": "+358",
 		"code": "FI"
 	},
 	{
-		"name": "France",
+		"name": "Fiyi",
+		"dialCode": "+679",
+		"code": "FJ"
+	},
+	{
+		"name": "Francia",
 		"dialCode": "+33",
 		"code": "FR"
 	},
 	{
-		"name": "French Guiana",
-		"dialCode": "+594",
-		"code": "GF"
-	},
-	{
-		"name": "French Polynesia",
-		"dialCode": "+689",
-		"code": "PF"
-	},
-	{
-		"name": "Gabon",
+		"name": "Gabón",
 		"dialCode": "+241",
 		"code": "GA"
 	},
@@ -390,11 +375,6 @@
 		"code": "GE"
 	},
 	{
-		"name": "Germany",
-		"dialCode": "+49",
-		"code": "DE"
-	},
-	{
 		"name": "Ghana",
 		"dialCode": "+233",
 		"code": "GH"
@@ -405,22 +385,22 @@
 		"code": "GI"
 	},
 	{
-		"name": "Greece",
-		"dialCode": "+30",
-		"code": "GR"
-	},
-	{
-		"name": "Greenland",
-		"dialCode": "+299",
-		"code": "GL"
-	},
-	{
-		"name": "Grenada",
+		"name": "Granada",
 		"dialCode": "+1473",
 		"code": "GD"
 	},
 	{
-		"name": "Guadeloupe",
+		"name": "Grecia",
+		"dialCode": "+30",
+		"code": "GR"
+	},
+	{
+		"name": "Groenlandia",
+		"dialCode": "+299",
+		"code": "GL"
+	},
+	{
+		"name": "Guadalupe",
 		"dialCode": "+590",
 		"code": "GP"
 	},
@@ -435,7 +415,12 @@
 		"code": "GT"
 	},
 	{
-		"name": "Guernsey",
+		"name": "Guayana Francesa",
+		"dialCode": "+594",
+		"code": "GF"
+	},
+	{
+		"name": "Guernesey",
 		"dialCode": "+44",
 		"code": "GG"
 	},
@@ -445,7 +430,12 @@
 		"code": "GN"
 	},
 	{
-		"name": "Guinea-Bissau",
+		"name": "Guinea Ecuatorial",
+		"dialCode": "+240",
+		"code": "GQ"
+	},
+	{
+		"name": "Guinea-Bisáu",
 		"dialCode": "+245",
 		"code": "GW"
 	},
@@ -455,14 +445,9 @@
 		"code": "GY"
 	},
 	{
-		"name": "Haiti",
+		"name": "Haití",
 		"dialCode": "+509",
 		"code": "HT"
-	},
-	{
-		"name": "Holy See (Vatican City State)",
-		"dialCode": "+379",
-		"code": "VA"
 	},
 	{
 		"name": "Honduras",
@@ -475,14 +460,9 @@
 		"code": "HK"
 	},
 	{
-		"name": "Hungary",
+		"name": "Hungría",
 		"dialCode": "+36",
 		"code": "HU"
-	},
-	{
-		"name": "Iceland",
-		"dialCode": "+354",
-		"code": "IS"
 	},
 	{
 		"name": "India",
@@ -495,24 +475,109 @@
 		"code": "ID"
 	},
 	{
-		"name": "Iran, Islamic Republic of Persian Gulf",
-		"dialCode": "+98",
-		"code": "IR"
-	},
-	{
-		"name": "Iraq",
+		"name": "Irak",
 		"dialCode": "+964",
 		"code": "IQ"
 	},
 	{
-		"name": "Ireland",
+		"name": "Irán",
+		"dialCode": "+98",
+		"code": "IR"
+	},
+	{
+		"name": "Irlanda",
 		"dialCode": "+353",
 		"code": "IE"
 	},
 	{
-		"name": "Isle of Man",
+		"name": "Isla de Man",
 		"dialCode": "+44",
 		"code": "IM"
+	},
+	{
+		"name": "Isla de Navidad",
+		"dialCode": "+61",
+		"code": "CX"
+	},
+	{
+		"name": "Isla Norfolk",
+		"dialCode": "+672",
+		"code": "NF"
+	},
+	{
+		"name": "Islandia",
+		"dialCode": "+354",
+		"code": "IS"
+	},
+	{
+		"name": "Islas Åland",
+		"dialCode": "+358",
+		"code": "AX"
+	},
+	{
+		"name": "Islas Caimán",
+		"dialCode": "+345",
+		"code": "KY"
+	},
+	{
+		"name": "Islas Cocos",
+		"dialCode": "+61",
+		"code": "CC"
+	},
+	{
+		"name": "Islas Cook",
+		"dialCode": "+682",
+		"code": "CK"
+	},
+	{
+		"name": "Islas Feroe",
+		"dialCode": "+298",
+		"code": "FO"
+	},
+	{
+		"name": "Islas Georgia del Sur y Sándwich del Sur",
+		"dialCode": "+500",
+		"code": "GS"
+	},
+	{
+		"name": "Islas Malvinas",
+		"dialCode": "+500",
+		"code": "FK"
+	},
+	{
+		"name": "Islas Marianas del Norte",
+		"dialCode": "+1670",
+		"code": "MP"
+	},
+	{
+		"name": "Islas Marshall",
+		"dialCode": "+692",
+		"code": "MH"
+	},
+	{
+		"name": "Islas Pitcairn",
+		"dialCode": "+872",
+		"code": "PN"
+	},
+	{
+		"name": "Islas Salomón",
+		"dialCode": "+677",
+		"code": "SB"
+	},
+	{
+		"name": "Islas Turcas y Caicos",
+		"dialCode": "+1649",
+		"code": "TC"
+	},
+	{
+		"name": "Islas Vírgenes Británicas",
+		"dialCode": "+1284",
+		"code": "VG"
+	},
+	{
+		"name": "Islas Vírgenes de los Estados Unidos",
+		"dialCode": "+1340",
+		"code": "VI"
 	},
 	{
 		"name": "Israel",
@@ -520,7 +585,7 @@
 		"code": "IL"
 	},
 	{
-		"name": "Italy",
+		"name": "Italia",
 		"dialCode": "+39",
 		"code": "IT"
 	},
@@ -530,7 +595,7 @@
 		"code": "JM"
 	},
 	{
-		"name": "Japan",
+		"name": "Japón",
 		"dialCode": "+81",
 		"code": "JP"
 	},
@@ -540,19 +605,24 @@
 		"code": "JE"
 	},
 	{
-		"name": "Jordan",
+		"name": "Jordania",
 		"dialCode": "+962",
 		"code": "JO"
 	},
 	{
-		"name": "Kazakhstan",
+		"name": "Kazajistán",
 		"dialCode": "+7",
 		"code": "KZ"
 	},
 	{
-		"name": "Kenya",
+		"name": "Kenia",
 		"dialCode": "+254",
 		"code": "KE"
+	},
+	{
+		"name": "Kirguistán",
+		"dialCode": "+996",
+		"code": "KG"
 	},
 	{
 		"name": "Kiribati",
@@ -560,24 +630,9 @@
 		"code": "KI"
 	},
 	{
-		"name": "Korea, Democratic People's Republic of Korea",
-		"dialCode": "+850",
-		"code": "KP"
-	},
-	{
-		"name": "Korea, Republic of South Korea",
-		"dialCode": "+82",
-		"code": "KR"
-	},
-	{
 		"name": "Kuwait",
 		"dialCode": "+965",
 		"code": "KW"
-	},
-	{
-		"name": "Kyrgyzstan",
-		"dialCode": "+996",
-		"code": "KG"
 	},
 	{
 		"name": "Laos",
@@ -585,19 +640,19 @@
 		"code": "LA"
 	},
 	{
-		"name": "Latvia",
+		"name": "Lesoto",
+		"dialCode": "+266",
+		"code": "LS"
+	},
+	{
+		"name": "Letonia",
 		"dialCode": "+371",
 		"code": "LV"
 	},
 	{
-		"name": "Lebanon",
+		"name": "Líbano",
 		"dialCode": "+961",
 		"code": "LB"
-	},
-	{
-		"name": "Lesotho",
-		"dialCode": "+266",
-		"code": "LS"
 	},
 	{
 		"name": "Liberia",
@@ -605,7 +660,7 @@
 		"code": "LR"
 	},
 	{
-		"name": "Libyan Arab Jamahiriya",
+		"name": "Libia",
 		"dialCode": "+218",
 		"code": "LY"
 	},
@@ -615,12 +670,12 @@
 		"code": "LI"
 	},
 	{
-		"name": "Lithuania",
+		"name": "Lituania",
 		"dialCode": "+370",
 		"code": "LT"
 	},
 	{
-		"name": "Luxembourg",
+		"name": "Luxemburgo",
 		"dialCode": "+352",
 		"code": "LU"
 	},
@@ -630,7 +685,7 @@
 		"code": "MO"
 	},
 	{
-		"name": "Macedonia",
+		"name": "Macedonia del Norte",
 		"dialCode": "+389",
 		"code": "MK"
 	},
@@ -640,17 +695,17 @@
 		"code": "MG"
 	},
 	{
-		"name": "Malawi",
-		"dialCode": "+265",
-		"code": "MW"
-	},
-	{
-		"name": "Malaysia",
+		"name": "Malasia",
 		"dialCode": "+60",
 		"code": "MY"
 	},
 	{
-		"name": "Maldives",
+		"name": "Malaui",
+		"dialCode": "+265",
+		"code": "MW"
+	},
+	{
+		"name": "Maldivas",
 		"dialCode": "+960",
 		"code": "MV"
 	},
@@ -665,14 +720,19 @@
 		"code": "MT"
 	},
 	{
-		"name": "Marshall Islands",
-		"dialCode": "+692",
-		"code": "MH"
+		"name": "Marruecos",
+		"dialCode": "+212",
+		"code": "MA"
 	},
 	{
-		"name": "Martinique",
+		"name": "Martinica",
 		"dialCode": "+596",
 		"code": "MQ"
+	},
+	{
+		"name": "Mauricio",
+		"dialCode": "+230",
+		"code": "MU"
 	},
 	{
 		"name": "Mauritania",
@@ -680,32 +740,27 @@
 		"code": "MR"
 	},
 	{
-		"name": "Mauritius",
-		"dialCode": "+230",
-		"code": "MU"
-	},
-	{
 		"name": "Mayotte",
 		"dialCode": "+262",
 		"code": "YT"
 	},
 	{
-		"name": "Mexico",
+		"name": "México",
 		"dialCode": "+52",
 		"code": "MX"
 	},
 	{
-		"name": "Micronesia, Federated States of Micronesia",
+		"name": "Micronesia",
 		"dialCode": "+691",
 		"code": "FM"
 	},
 	{
-		"name": "Moldova",
+		"name": "Moldavia",
 		"dialCode": "+373",
 		"code": "MD"
 	},
 	{
-		"name": "Monaco",
+		"name": "Mónaco",
 		"dialCode": "+377",
 		"code": "MC"
 	},
@@ -725,17 +780,12 @@
 		"code": "MS"
 	},
 	{
-		"name": "Morocco",
-		"dialCode": "+212",
-		"code": "MA"
-	},
-	{
 		"name": "Mozambique",
 		"dialCode": "+258",
 		"code": "MZ"
 	},
 	{
-		"name": "Myanmar",
+		"name": "Myanmar (Birmania)",
 		"dialCode": "+95",
 		"code": "MM"
 	},
@@ -755,32 +805,12 @@
 		"code": "NP"
 	},
 	{
-		"name": "Netherlands",
-		"dialCode": "+31",
-		"code": "NL"
-	},
-	{
-		"name": "Netherlands Antilles",
-		"dialCode": "+599",
-		"code": "AN"
-	},
-	{
-		"name": "New Caledonia",
-		"dialCode": "+687",
-		"code": "NC"
-	},
-	{
-		"name": "New Zealand",
-		"dialCode": "+64",
-		"code": "NZ"
-	},
-	{
 		"name": "Nicaragua",
 		"dialCode": "+505",
 		"code": "NI"
 	},
 	{
-		"name": "Niger",
+		"name": "Níger",
 		"dialCode": "+227",
 		"code": "NE"
 	},
@@ -795,47 +825,52 @@
 		"code": "NU"
 	},
 	{
-		"name": "Norfolk Island",
-		"dialCode": "+672",
-		"code": "NF"
-	},
-	{
-		"name": "Northern Mariana Islands",
-		"dialCode": "+1670",
-		"code": "MP"
-	},
-	{
-		"name": "Norway",
+		"name": "Noruega",
 		"dialCode": "+47",
 		"code": "NO"
 	},
 	{
-		"name": "Oman",
+		"name": "Nueva Caledonia",
+		"dialCode": "+687",
+		"code": "NC"
+	},
+	{
+		"name": "Nueva Zelanda",
+		"dialCode": "+64",
+		"code": "NZ"
+	},
+	{
+		"name": "Omán",
 		"dialCode": "+968",
 		"code": "OM"
 	},
 	{
-		"name": "Pakistan",
+		"name": "Países Bajos",
+		"dialCode": "+31",
+		"code": "NL"
+	},
+	{
+		"name": "Pakistán",
 		"dialCode": "+92",
 		"code": "PK"
 	},
 	{
-		"name": "Palau",
+		"name": "Palaos",
 		"dialCode": "+680",
 		"code": "PW"
 	},
 	{
-		"name": "Palestinian Territory, Occupied",
+		"name": "Palestina",
 		"dialCode": "+970",
 		"code": "PS"
 	},
 	{
-		"name": "Panama",
+		"name": "Panamá",
 		"dialCode": "+507",
 		"code": "PA"
 	},
 	{
-		"name": "Papua New Guinea",
+		"name": "Papúa Nueva Guinea",
 		"dialCode": "+675",
 		"code": "PG"
 	},
@@ -845,22 +880,17 @@
 		"code": "PY"
 	},
 	{
-		"name": "Peru",
+		"name": "Perú",
 		"dialCode": "+51",
 		"code": "PE"
 	},
 	{
-		"name": "Philippines",
-		"dialCode": "+63",
-		"code": "PH"
+		"name": "Polinesia Francesa",
+		"dialCode": "+689",
+		"code": "PF"
 	},
 	{
-		"name": "Pitcairn",
-		"dialCode": "+872",
-		"code": "PN"
-	},
-	{
-		"name": "Poland",
+		"name": "Polonia",
 		"dialCode": "+48",
 		"code": "PL"
 	},
@@ -875,64 +905,49 @@
 		"code": "PR"
 	},
 	{
-		"name": "Qatar",
-		"dialCode": "+974",
-		"code": "QA"
+		"name": "Reino Unido",
+		"dialCode": "+44",
+		"code": "GB"
 	},
 	{
-		"name": "Romania",
-		"dialCode": "+40",
-		"code": "RO"
+		"name": "República Centroafricana",
+		"dialCode": "+236",
+		"code": "CF"
 	},
 	{
-		"name": "Russia",
-		"dialCode": "+7",
-		"code": "RU"
+		"name": "República del Congo",
+		"dialCode": "+242",
+		"code": "CG"
 	},
 	{
-		"name": "Rwanda",
-		"dialCode": "+250",
-		"code": "RW"
+		"name": "República Democrática del Congo",
+		"dialCode": "+243",
+		"code": "CD"
 	},
 	{
-		"name": "Reunion",
+		"name": "República Dominicana",
+		"dialCode": "+1849",
+		"code": "DO"
+	},
+	{
+		"name": "Reunión",
 		"dialCode": "+262",
 		"code": "RE"
 	},
 	{
-		"name": "Saint Barthelemy",
-		"dialCode": "+590",
-		"code": "BL"
+		"name": "Ruanda",
+		"dialCode": "+250",
+		"code": "RW"
 	},
 	{
-		"name": "Saint Helena, Ascension and Tristan Da Cunha",
-		"dialCode": "+290",
-		"code": "SH"
+		"name": "Rumania",
+		"dialCode": "+40",
+		"code": "RO"
 	},
 	{
-		"name": "Saint Kitts and Nevis",
-		"dialCode": "+1869",
-		"code": "KN"
-	},
-	{
-		"name": "Saint Lucia",
-		"dialCode": "+1758",
-		"code": "LC"
-	},
-	{
-		"name": "Saint Martin",
-		"dialCode": "+590",
-		"code": "MF"
-	},
-	{
-		"name": "Saint Pierre and Miquelon",
-		"dialCode": "+508",
-		"code": "PM"
-	},
-	{
-		"name": "Saint Vincent and the Grenadines",
-		"dialCode": "+1784",
-		"code": "VC"
+		"name": "Rusia",
+		"dialCode": "+7",
+		"code": "RU"
 	},
 	{
 		"name": "Samoa",
@@ -940,19 +955,54 @@
 		"code": "WS"
 	},
 	{
+		"name": "Samoa Americana",
+		"dialCode": "+1684",
+		"code": "AS"
+	},
+	{
+		"name": "San Bartolomé",
+		"dialCode": "+590",
+		"code": "BL"
+	},
+	{
+		"name": "San Cristóbal y Nieves",
+		"dialCode": "+1869",
+		"code": "KN"
+	},
+	{
 		"name": "San Marino",
 		"dialCode": "+378",
 		"code": "SM"
 	},
 	{
-		"name": "Sao Tome and Principe",
-		"dialCode": "+239",
-		"code": "ST"
+		"name": "San Martín",
+		"dialCode": "+590",
+		"code": "MF"
 	},
 	{
-		"name": "Saudi Arabia",
-		"dialCode": "+966",
-		"code": "SA"
+		"name": "San Pedro y Miquelón",
+		"dialCode": "+508",
+		"code": "PM"
+	},
+	{
+		"name": "San Vicente y las Granadinas",
+		"dialCode": "+1784",
+		"code": "VC"
+	},
+	{
+		"name": "Santa Elena",
+		"dialCode": "+290",
+		"code": "SH"
+	},
+	{
+		"name": "Santa Lucía",
+		"dialCode": "+1758",
+		"code": "LC"
+	},
+	{
+		"name": "Santo Tomé y Príncipe",
+		"dialCode": "+239",
+		"code": "ST"
 	},
 	{
 		"name": "Senegal",
@@ -970,29 +1020,19 @@
 		"code": "SC"
 	},
 	{
-		"name": "Sierra Leone",
+		"name": "Sierra Leona",
 		"dialCode": "+232",
 		"code": "SL"
 	},
 	{
-		"name": "Singapore",
+		"name": "Singapur",
 		"dialCode": "+65",
 		"code": "SG"
 	},
 	{
-		"name": "Slovakia",
-		"dialCode": "+421",
-		"code": "SK"
-	},
-	{
-		"name": "Slovenia",
-		"dialCode": "+386",
-		"code": "SI"
-	},
-	{
-		"name": "Solomon Islands",
-		"dialCode": "+677",
-		"code": "SB"
+		"name": "Siria",
+		"dialCode": "+963",
+		"code": "SY"
 	},
 	{
 		"name": "Somalia",
@@ -1000,87 +1040,72 @@
 		"code": "SO"
 	},
 	{
-		"name": "South Africa",
-		"dialCode": "+27",
-		"code": "ZA"
-	},
-	{
-		"name": "South Sudan",
-		"dialCode": "+211",
-		"code": "SS"
-	},
-	{
-		"name": "South Georgia and the South Sandwich Islands",
-		"dialCode": "+500",
-		"code": "GS"
-	},
-	{
-		"name": "Spain",
-		"dialCode": "+34",
-		"code": "ES"
-	},
-	{
 		"name": "Sri Lanka",
 		"dialCode": "+94",
 		"code": "LK"
 	},
 	{
-		"name": "Sudan",
+		"name": "Sudáfrica",
+		"dialCode": "+27",
+		"code": "ZA"
+	},
+	{
+		"name": "Sudán",
 		"dialCode": "+249",
 		"code": "SD"
 	},
 	{
-		"name": "Suriname",
-		"dialCode": "+597",
-		"code": "SR"
+		"name": "Sudán del Sur",
+		"dialCode": "+211",
+		"code": "SS"
 	},
 	{
-		"name": "Svalbard and Jan Mayen",
-		"dialCode": "+47",
-		"code": "SJ"
-	},
-	{
-		"name": "Swaziland",
-		"dialCode": "+268",
-		"code": "SZ"
-	},
-	{
-		"name": "Sweden",
+		"name": "Suecia",
 		"dialCode": "+46",
 		"code": "SE"
 	},
 	{
-		"name": "Switzerland",
+		"name": "Suiza",
 		"dialCode": "+41",
 		"code": "CH"
 	},
 	{
-		"name": "Syrian Arab Republic",
-		"dialCode": "+963",
-		"code": "SY"
+		"name": "Surinam",
+		"dialCode": "+597",
+		"code": "SR"
 	},
 	{
-		"name": "Taiwan",
-		"dialCode": "+886",
-		"code": "TW"
+		"name": "Svalbard y Jan Mayen",
+		"dialCode": "+47",
+		"code": "SJ"
 	},
 	{
-		"name": "Tajikistan",
-		"dialCode": "+992",
-		"code": "TJ"
-	},
-	{
-		"name": "Tanzania, United Republic of Tanzania",
-		"dialCode": "+255",
-		"code": "TZ"
-	},
-	{
-		"name": "Thailand",
+		"name": "Tailandia",
 		"dialCode": "+66",
 		"code": "TH"
 	},
 	{
-		"name": "Timor-Leste",
+		"name": "Taiwán",
+		"dialCode": "+886",
+		"code": "TW"
+	},
+	{
+		"name": "Tanzania",
+		"dialCode": "+255",
+		"code": "TZ"
+	},
+	{
+		"name": "Tayikistán",
+		"dialCode": "+992",
+		"code": "TJ"
+	},
+	{
+		"name": "Territorio Británico del Océano Índico",
+		"dialCode": "+246",
+		"code": "IO"
+	},
+	{
+		"name": "Timor Oriental",
 		"dialCode": "+670",
 		"code": "TL"
 	},
@@ -1100,29 +1125,24 @@
 		"code": "TO"
 	},
 	{
-		"name": "Trinidad and Tobago",
+		"name": "Trinidad y Tobago",
 		"dialCode": "+1868",
 		"code": "TT"
 	},
 	{
-		"name": "Tunisia",
+		"name": "Túnez",
 		"dialCode": "+216",
 		"code": "TN"
 	},
 	{
-		"name": "Turkey",
-		"dialCode": "+90",
-		"code": "TR"
-	},
-	{
-		"name": "Turkmenistan",
+		"name": "Turkmenistán",
 		"dialCode": "+993",
 		"code": "TM"
 	},
 	{
-		"name": "Turks and Caicos Islands",
-		"dialCode": "+1649",
-		"code": "TC"
+		"name": "Turquía",
+		"dialCode": "+90",
+		"code": "TR"
 	},
 	{
 		"name": "Tuvalu",
@@ -1130,29 +1150,14 @@
 		"code": "TV"
 	},
 	{
-		"name": "Uganda",
-		"dialCode": "+256",
-		"code": "UG"
-	},
-	{
-		"name": "Ukraine",
+		"name": "Ucrania",
 		"dialCode": "+380",
 		"code": "UA"
 	},
 	{
-		"name": "United Arab Emirates",
-		"dialCode": "+971",
-		"code": "AE"
-	},
-	{
-		"name": "United Kingdom",
-		"dialCode": "+44",
-		"code": "GB"
-	},
-	{
-		"name": "United States",
-		"dialCode": "+1",
-		"code": "US"
+		"name": "Uganda",
+		"dialCode": "+256",
+		"code": "UG"
 	},
 	{
 		"name": "Uruguay",
@@ -1160,7 +1165,7 @@
 		"code": "UY"
 	},
 	{
-		"name": "Uzbekistan",
+		"name": "Uzbekistán",
 		"dialCode": "+998",
 		"code": "UZ"
 	},
@@ -1170,7 +1175,7 @@
 		"code": "VU"
 	},
 	{
-		"name": "Venezuela, Bolivarian Republic of Venezuela",
+		"name": "Venezuela",
 		"dialCode": "+58",
 		"code": "VE"
 	},
@@ -1180,17 +1185,7 @@
 		"code": "VN"
 	},
 	{
-		"name": "Virgin Islands, British",
-		"dialCode": "+1284",
-		"code": "VG"
-	},
-	{
-		"name": "Virgin Islands, U.S.",
-		"dialCode": "+1340",
-		"code": "VI"
-	},
-	{
-		"name": "Wallis and Futuna",
+		"name": "Wallis y Futuna",
 		"dialCode": "+681",
 		"code": "WF"
 	},
@@ -1200,12 +1195,17 @@
 		"code": "YE"
 	},
 	{
+		"name": "Yibuti",
+		"dialCode": "+253",
+		"code": "DJ"
+	},
+	{
 		"name": "Zambia",
 		"dialCode": "+260",
 		"code": "ZM"
 	},
 	{
-		"name": "Zimbabwe",
+		"name": "Zimbabue",
 		"dialCode": "+263",
 		"code": "ZW"
 	}

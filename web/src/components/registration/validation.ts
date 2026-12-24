@@ -1,25 +1,32 @@
 import dayjs from "dayjs";
 import * as v from "valibot";
-import { dietaryOptions, type PublicForm, type PublicIdType } from "~/models";
 import {
+  dietaryOptions,
+  type FormFields,
+  type PublicForm,
+  type PublicIdType,
+} from "~/models";
+import {
+  currencyCode,
   emailField,
+  itemIdsField,
   MAX_CENTS,
-  MAX_DONATION_CENTS,
   MIN_LETTER_DOCUMENT_LEN,
-  maxChars,
+  maxCodePoints,
   optionalEmailField,
   optionalMoneyField,
   optionalText,
   REQUIRED,
   toBackendDate,
 } from "~/utils";
+import { chosenItems } from "./pricing";
 
 export const NO_SESSION_ERROR = "Selecciona al menos una sesión";
-export const NO_MEAL_ERROR = "Selecciona al menos una comida";
+const NO_MEAL_ERROR = "Selecciona al menos una comida";
 export const NO_ITEMS_ERROR = "Selecciona al menos una sesión o comida";
-export const NO_DIETARY_ERROR = "Selecciona la preferencia de comida";
+const NO_DIETARY_ERROR = "Selecciona la preferencia de comida";
 
-// Mirrors personNamePattern in internal/registration/person.go, applied after collapseSpaces.
+// Mirrors personNamePattern in internal/validate/rules.go, applied after collapseSpaces.
 const NAME_PATTERN = /^[\p{L}\p{M}]+(?:(?:\. |[ '.-])[\p{L}\p{M}]+)*\.?$/u;
 const INVALID_NAME =
   "Solo letras, separadas por un espacio, guion, apóstrofe o punto";
@@ -43,7 +50,7 @@ const personName = () =>
     v.string(),
     v.transform(collapseSpaces),
     v.nonEmpty(REQUIRED),
-    v.maxLength(MAX_NAME_LEN, maxChars(MAX_NAME_LEN)),
+    maxCodePoints(MAX_NAME_LEN),
     v.regex(NAME_PATTERN, INVALID_NAME),
   );
 
@@ -51,7 +58,7 @@ const optionalPersonName = () =>
   v.pipe(
     v.string(),
     v.transform(collapseSpaces),
-    v.maxLength(MAX_NAME_LEN, maxChars(MAX_NAME_LEN)),
+    maxCodePoints(MAX_NAME_LEN),
     v.check((name) => name === "" || NAME_PATTERN.test(name), INVALID_NAME),
   );
 
@@ -107,10 +114,11 @@ export function travelDateRange(now = new Date()): {
   };
 }
 
-/** Travel dates already saved on the registration, as DatePicker values; staff may keep them unchanged. */
-export type StoredTravelDates = { arrivalDate: string; departureDate: string };
+/** Saved travel dates as DatePicker values; staff may keep them unchanged. */
+type StoredTravelDates = { arrivalDate: string; departureDate: string };
 
-// Like travelDateAllowed in internal/registration/person.go: an unchanged stored date skips the window.
+// Like travelDateAllowed in internal/registration/person.go: an unchanged stored date skips the
+// window.
 const travelDate = (stored = "") => {
   const { min, max } = travelDateRange();
   return v.pipe(
@@ -130,15 +138,22 @@ export function inputField<T>(input: unknown, key: string, fallback: T): T {
   return (value as T | undefined) ?? fallback;
 }
 
-// Built from the input so rules that read another field run as field rules: valiForm stops
-// before object-level checks while any field is invalid, which would hide them.
-// Fields of a section the form hides are not mounted, so they arrive undefined.
-export const personSchema = (form: PublicForm, stored?: StoredTravelDates) =>
+// Built from the input so rules that read another field run as field rules: an object-level
+// check would wait until every field is valid, which would hide it.
+export const personSchema = (form: FormFields, stored?: StoredTravelDates) =>
   v.lazy((input) => {
     const idTypeId = inputField<string>(input, "idTypeId", "");
     const arrivalDate = inputField<string>(input, "arrivalDate", "");
+    const emergencyPhone = inputField<string>(
+      input,
+      "emergencyContactPhone",
+      "",
+    );
 
+    // In screen order: a failed submit focuses the first invalid field of this list.
     return v.object({
+      firstName: personName(),
+      lastName: personName(),
       idTypeId: v.picklist(
         form.idTypes.map((idType) => idType.id),
         REQUIRED,
@@ -146,36 +161,36 @@ export const personSchema = (form: PublicForm, stored?: StoredTravelDates) =>
       documentNumber: documentField(
         form.idTypes.find((idType) => idType.id === idTypeId),
       ),
-      firstName: personName(),
-      lastName: personName(),
       email: emailField(),
       countryCode: v.pipe(v.string(), v.nonEmpty(REQUIRED)),
       phoneNumber: v.pipe(v.string(), v.regex(PHONE_PATTERN, INVALID_PHONE)),
 
-      arrivalDate: v.optional(travelDate(stored?.arrivalDate), ""),
-      departureDate: v.optional(
-        v.pipe(
-          travelDate(stored?.departureDate),
-          v.check(
-            (date) => !date || !arrivalDate || date >= arrivalDate,
-            "No puede ser anterior a la llegada",
-          ),
+      arrivalDate: travelDate(stored?.arrivalDate),
+      departureDate: v.pipe(
+        travelDate(stored?.departureDate),
+        v.check(
+          (date) => !date || !arrivalDate || date >= arrivalDate,
+          "No puede ser anterior a la llegada",
         ),
-        "",
       ),
 
-      insuranceProvider: v.optional(optionalText(100), ""),
-      insurancePolicyNumber: v.optional(optionalText(64), ""),
+      insuranceProvider: optionalText(100),
+      insurancePolicyNumber: optionalText(64),
 
-      emergencyContactName: v.optional(optionalPersonName(), ""),
-      emergencyContactCountryCode: v.optional(v.string(), ""),
-      emergencyContactPhone: v.optional(optionalPhone(), ""),
-      emergencyContactEmail: v.optional(optionalEmailField(), ""),
+      emergencyContactName: optionalPersonName(),
+      // Sent only with the phone (buildPersonPayload), which then requires it.
+      emergencyContactCountryCode: v.pipe(
+        v.string(),
+        v.check((code) => !emergencyPhone || code !== "", REQUIRED),
+      ),
+      emergencyContactPhone: optionalPhone(),
+      emergencyContactEmail: optionalEmailField(),
     });
   });
 
-export type PersonValues = v.InferInput<ReturnType<typeof personSchema>>;
-export type Person = v.InferOutput<ReturnType<typeof personSchema>>;
+export type PersonSchema = ReturnType<typeof personSchema>;
+export type PersonValues = v.InferInput<PersonSchema>;
+export type Person = v.InferOutput<PersonSchema>;
 
 export const dietaryField = (required: boolean) =>
   v.pipe(
@@ -183,15 +198,32 @@ export const dietaryField = (required: boolean) =>
     v.check((preference) => !required || preference !== "", NO_DIETARY_ERROR),
   );
 
-// Left undefined when its section is hidden.
-const selectionModeField = () =>
-  v.optional(v.pipe(v.string(), v.nonEmpty(REQUIRED)));
+// How the person picks sessions or meals; required only while its section is shown.
+const selectionModeField = (shown: boolean) =>
+  v.pipe(
+    v.string(),
+    v.check((mode) => !shown || mode !== "", REQUIRED),
+  );
 
-/** Staff price per item id: empty keeps the catalog price. */
-export const overridesField = () =>
-  v.record(v.string(), optionalMoneyField(MAX_CENTS));
+/**
+ * Staff price per item id: empty keeps the catalog price. One entry per item, as Formisch needs
+ * fixed keys; only selected items are checked, the rest are hidden and not sent.
+ */
+export const overridesField = (itemIds: string[], selectedIds: string[]) =>
+  v.object(
+    Object.fromEntries(
+      itemIds.map((id) => [
+        id,
+        v.optional(
+          selectedIds.includes(id) ? optionalMoneyField(MAX_CENTS) : v.string(),
+          "",
+        ),
+      ]),
+    ),
+  );
 
 // Mirrors requireSelection and storeDietary in internal/registration/selection.go.
+// Fields of a section the form hides keep their initial input.
 export const selectionSchema = (form: PublicForm) =>
   v.lazy((input) => {
     const mealsRequired =
@@ -202,13 +234,13 @@ export const selectionSchema = (form: PublicForm) =>
       ? form.meals.length > 0
       : inputField<string[]>(input, "mealIds", []).length > 0;
 
+    // In screen order, like personSchema.
     return v.object({
-      currencyCode: v.pipe(v.string(), v.nonEmpty(REQUIRED)),
-      sessionMode: selectionModeField(),
-      mealMode: selectionModeField(),
+      currencyCode: currencyCode(REQUIRED),
+      sessionMode: selectionModeField(!form.disableSessionSelection),
       sessionIds: v.optional(
         v.pipe(
-          v.array(v.string()),
+          itemIdsField(),
           v.check(
             (ids) => form.disableSessionSelection || ids.length > 0,
             NO_SESSION_ERROR,
@@ -216,21 +248,32 @@ export const selectionSchema = (form: PublicForm) =>
         ),
         [],
       ),
+      mealMode: selectionModeField(
+        !form.disableMealSelection && form.meals.length > 0,
+      ),
       mealIds: v.optional(
         v.pipe(
-          v.array(v.string()),
+          itemIdsField(),
           v.check((ids) => !mealsRequired || ids.length > 0, NO_MEAL_ERROR),
         ),
         [],
       ),
       dietaryPreference: v.optional(dietaryField(hasMeals), ""),
-      donationText: v.optional(optionalMoneyField(MAX_DONATION_CENTS), ""),
-      overrides: v.optional(overridesField(), {}),
+      overrides: overridesField(
+        [...form.sessions, ...form.meals].map((item) => item.id),
+        chosenItems(
+          form,
+          inputField<string[]>(input, "sessionIds", []),
+          inputField<string[]>(input, "mealIds", []),
+        ).map((item) => item.id),
+      ),
+      donationText: v.optional(optionalMoneyField(form.maxDonationCents), ""),
     });
   });
 
-export type SelectionValues = v.InferInput<ReturnType<typeof selectionSchema>>;
-export type Selection = v.InferOutput<ReturnType<typeof selectionSchema>>;
+export type SelectionSchema = ReturnType<typeof selectionSchema>;
+export type SelectionValues = v.InferInput<SelectionSchema>;
+export type Selection = v.InferOutput<SelectionSchema>;
 
 export const consentSchema = (required: boolean) =>
   v.object({
@@ -243,5 +286,3 @@ export const consentSchema = (required: boolean) =>
       ),
     ),
   });
-
-export type ConsentValues = v.InferInput<ReturnType<typeof consentSchema>>;

@@ -1,6 +1,11 @@
 package idtypes
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -23,32 +28,48 @@ func (s server) UpdateOrder(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	if err := s.updateOrder(ctx, s.Logger(c), body.Items); err != nil {
+		return updateOrderError(err)
+	}
+
+	return api.Success(c, true)
+}
+
+func updateOrderError(err error) error {
+	switch {
+	case errors.Is(err, ErrIncompleteOrder):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+func (s server) updateOrder(
+	ctx context.Context,
+	logger *slog.Logger,
+	items []validate.OrderItem,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		active, err := q.ListIdTypes(ctx, true)
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("list active id types: %w", err)
 		}
 
-		if len(active) != len(body.Items) {
-			return api.Error(api.ErrorTypeBadRequest, nil)
+		if len(active) != len(items) {
+			return ErrIncompleteOrder
 		}
 
-		for _, item := range body.Items {
+		for _, item := range items {
 			if err := api.CheckAffectedRows(
 				q.SetIdTypeOrder(ctx, database.SetIdTypeOrderParams{
 					SortOrder: item.Order,
 					ID:        item.ID[:],
 				}),
 			); err != nil {
-				return err
+				return fmt.Errorf("set order of id type %s: %w", item.ID, err)
 			}
 		}
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	return api.Success(c, true)
 }

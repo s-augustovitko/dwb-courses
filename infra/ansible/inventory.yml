@@ -1,5 +1,5 @@
 # One host per environment. The Makefile picks it with DEPLOY_ENV (--limit) and
-# loads its .deploy.<env>.env, where everything below comes from.
+# loads its env/deploy.<env>.env, where everything below comes from.
 all:
   hosts:
     stage:

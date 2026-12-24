@@ -7,7 +7,7 @@ type Props = {
 };
 
 /** Full width for one currency, halves for two, thirds from three on. */
-const columnClass = (count: number) => {
+export const columnClass = (count: number) => {
   if (count === 1) return "is-full";
   if (count === 2) return "is-half";
   return "is-one-third";
@@ -19,18 +19,24 @@ export const EarningsBoxes: Component<Props> = (props) => (
     fallback={<p class="box has-text-grey">Sin ingresos registrados</p>}
   >
     <div class="columns is-multiline">
-      <For each={props.earnings}>
+      <For each={props.earnings} keyed={(earning) => earning.currencyCode}>
         {(earning) => (
-          <div class={`column ${columnClass(props.earnings.length)}`}>
-            <div class="box">
-              <nav class="level">
+          <div class={["column", columnClass(props.earnings.length)]}>
+            <section
+              class="box"
+              aria-label={`Ingresos en ${earning().currencyCode}`}
+            >
+              <div class="level">
                 <div class="level-item has-text-centered">
                   <div>
                     <p class="is-size-7 is-uppercase has-text-grey">
                       Ingresos totales
                     </p>
                     <p class="title">
-                      {formatCents(earning.currencyCode, earning.totalCents)}
+                      {formatCents(
+                        earning().currencyCode,
+                        earning().totalCents,
+                      )}
                     </p>
                   </div>
                 </div>
@@ -39,13 +45,13 @@ export const EarningsBoxes: Component<Props> = (props) => (
                     <p class="is-size-7 is-uppercase has-text-grey">
                       Ingresos actuales
                     </p>
-                    <p class="title has-text-success">
-                      {formatCents(earning.currencyCode, earning.paidCents)}
+                    <p class="title has-text-success-on-scheme">
+                      {formatCents(earning().currencyCode, earning().paidCents)}
                     </p>
                   </div>
                 </div>
-              </nav>
-            </div>
+              </div>
+            </section>
           </div>
         )}
       </For>

@@ -1,6 +1,8 @@
 package idtypes
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -23,7 +25,7 @@ func (s server) List(c fiber.Ctx) error {
 
 	idTypes, err := database.New(s.DB()).ListIdTypes(ctx, params.Active)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list id types: %w", err)
 	}
 
 	out := make([]idTypeResponse, 0, len(idTypes))

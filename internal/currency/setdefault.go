@@ -1,6 +1,10 @@
 package currency
 
 import (
+	"context"
+	"fmt"
+	"log/slog"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -19,24 +23,31 @@ func (s server) SetDefault(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
-		if _, err := q.GetActiveCurrencyByCode(ctx, params.Code); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-
-		if err := q.ClearDefaultCurrency(ctx); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-
-		if err := q.SetDefaultCurrency(ctx, params.Code); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-
-		return nil
-	})
-	if err != nil {
+	if err := s.setDefault(ctx, s.Logger(c), params.Code); err != nil {
 		return err
 	}
 
 	return api.Success(c, true)
+}
+
+func (s server) setDefault(
+	ctx context.Context,
+	logger *slog.Logger,
+	code string,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
+		if _, err := q.GetActiveCurrencyByCode(ctx, code); err != nil {
+			return fmt.Errorf("load active currency %s: %w", code, err)
+		}
+
+		if err := q.ClearDefaultCurrency(ctx); err != nil {
+			return fmt.Errorf("clear default currency: %w", err)
+		}
+
+		if err := q.SetDefaultCurrency(ctx, code); err != nil {
+			return fmt.Errorf("set default currency %s: %w", code, err)
+		}
+
+		return nil
+	})
 }

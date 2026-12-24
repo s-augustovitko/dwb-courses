@@ -2,7 +2,9 @@ package registration
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -13,17 +15,16 @@ import (
 	"dwb-courses/internal/validate"
 )
 
-const methodRefund = "REFUND"
-
-var errAboveBalance = errors.New("payment above the balance")
-
 type paymentRequest struct {
 	validate.IDPath
 
 	Method            string  `json:"method"            validate:"required,oneof=CASH BANK_TRANSFER YAPE PLIN OTHER"`
 	AmountCents       int64   `json:"amountCents"       validate:"required,min=1,max=100000000"`
-	Note              *string `json:"note"              validate:"omitempty,max=500"`
-	ProviderReference *string `json:"providerReference" validate:"omitempty,max=100"`
+	Note              *string `json:"note"              validate:"omitempty,max=500,trimmed,multiline"`
+	ProviderReference *string `json:"providerReference" validate:"omitempty,max=100,trimmed,singleline"`
+	// ExpectedPaidCents is the paid amount the staff saw; another value means
+	// the request is stale or repeated.
+	ExpectedPaidCents *int64 `json:"expectedPaidCents" validate:"required,min=0"`
 }
 
 type paymentRow struct {
@@ -48,9 +49,12 @@ func (s server) AdminAddPayment(c fiber.Ctx) error {
 	}
 
 	build := func(order database.GetOrderByIdRow) (paymentRow, error) {
+		if *body.ExpectedPaidCents != order.AmountPaidCents {
+			return paymentRow{}, ErrPaidChanged
+		}
+
 		if body.AmountCents > order.TotalAmountCents-order.AmountPaidCents {
-			return paymentRow{},
-				api.Error(api.ErrorTypeBadRequest, errAboveBalance)
+			return paymentRow{}, ErrAboveBalance
 		}
 
 		return paymentRow{
@@ -62,34 +66,53 @@ func (s server) AdminAddPayment(c fiber.Ctx) error {
 		}, nil
 	}
 
-	return s.recordPayment(c, body.ID, requireEditable, build)
+	ctx, cancel := s.Cfg().MdCtx(c)
+	defer cancel()
+
+	view, err := s.changeOrder(ctx, s.Logger(c), orderEdit{
+		orderID: body.ID,
+		guard:   s.requireEditable,
+		change:  recordPayment(build),
+	})
+	if err != nil {
+		return adminAddPaymentError(err)
+	}
+
+	return api.Success(c, view)
 }
 
-func (s server) recordPayment(
-	c fiber.Ctx,
-	orderID uuid.UUID,
-	guard orderGuard,
+func adminAddPaymentError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotEditable), errors.Is(err, ErrPaidChanged):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrAboveBalance):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+// recordPayment is the change that stores the ledger row build returns and
+// refreshes the order status.
+func recordPayment(
 	build func(order database.GetOrderByIdRow) (paymentRow, error),
-) error {
-	return s.changeOrder(
-		c,
-		orderID,
-		guard,
-		func(ctx context.Context, q *database.Queries, order database.GetOrderByIdRow) error {
-			row, err := build(order)
-			if err != nil {
-				return err
-			}
+) orderChange {
+	return func(ctx context.Context, tx *sql.Tx, order database.GetOrderByIdRow) error {
+		q := database.New(tx)
 
-			if err := insertPayment(ctx, q, order.ID, row); err != nil {
-				return err
-			}
-
-			_, err = refreshStatus(ctx, q, order.ID)
-
+		row, err := build(order)
+		if err != nil {
 			return err
-		},
-	)
+		}
+
+		if err := insertPayment(ctx, q, order.ID, row); err != nil {
+			return err
+		}
+
+		_, err = refreshStatus(ctx, q, order.ID)
+
+		return err
+	}
 }
 
 func insertPayment(
@@ -100,7 +123,7 @@ func insertPayment(
 ) error {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return api.Error(api.ErrorTypeUnexpected, err)
+		return fmt.Errorf("new payment id: %w", err)
 	}
 
 	_, err = q.CreateManualPayment(ctx, database.CreateManualPaymentParams{
@@ -113,7 +136,7 @@ func insertPayment(
 		Note:              nullString(row.note),
 	})
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("insert %s payment: %w", row.method, err)
 	}
 
 	return nil

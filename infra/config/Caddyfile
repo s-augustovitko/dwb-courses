@@ -11,11 +11,17 @@
 	}
 }
 
+# Container health check: loopback only, and independent of the API, so an API
+# outage never restarts Caddy
+http://127.0.0.1:2020 {
+	bind 127.0.0.1
+	respond /healthz 200
+}
+
 # Hosts come from caddy.env, so one image serves every environment
 {$APP_HOST} {
 	encode
 
-	# Max Request body size
 	request_body {
 		max_size 4MiB
 	}
@@ -37,11 +43,19 @@
 
 	handle {
 		root * /srv
-		try_files {path} /index.html
+		# SPA routes fall back to index.html; a missing /assets file is a 404
+		@spa {
+			not path /assets/*
+			file {path} /index.html
+		}
+		rewrite @spa {file_match.relative}
 		file_server
 
-		# Vite hashes /assets names, index.html must revalidate
-		@assets path /assets/*
+		# Vite hashes /assets names, index.html must revalidate; a 404 is not cached
+		@assets {
+			path /assets/*
+			file
+		}
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		header @shell Cache-Control "no-cache"
 		@shell not path /assets/*
@@ -59,7 +73,7 @@
 
 # Dozzle, allowed IPs in caddy.env
 {$MONITOR_HOST} {
-	@denied not client_ip {$MONITOR_ALLOW_IPS:127.0.0.1}
+	@denied not client_ip {$MONITOR_ALLOW_IPS}
 	abort @denied
 	encode
 

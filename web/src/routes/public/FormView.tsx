@@ -1,5 +1,11 @@
 import { useNavigate, useParams } from "@solidjs/router";
-import { type Component, createResource, createSignal, Show } from "solid-js";
+import {
+  action,
+  type Component,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js";
 import { BackButton } from "~/components/layout";
 import {
   AudiencePicker,
@@ -15,22 +21,25 @@ import type {
   PublicForm,
 } from "~/models";
 import { useNotifications } from "~/stores";
-import { Method, request, runAction, undefinedIfNotFound } from "~/utils";
+import {
+  Method,
+  request,
+  runAction,
+  undefinedIfNotFound,
+  usePageTitle,
+} from "~/utils";
 
 const PublicFormView: Component = () => {
   const params = useParams<{ id: string }>();
 
-  const [form] = createResource(
-    () => params.id,
-    (id) => fetchPublicForm(id).catch(undefinedIfNotFound),
+  const form = createMemo(() =>
+    fetchPublicForm(params.id).catch(undefinedIfNotFound),
   );
-  const [countries] = createResource(fetchCountries);
+  const countries = createMemo(() => fetchCountries());
 
   return (
     <Show when={form()} fallback={<p>No se encontró el formulario.</p>}>
-      {(current) => (
-        <FormContent form={current()} countries={countries() ?? []} />
-      )}
+      {(current) => <FormContent form={current()} countries={countries()} />}
     </Show>
   );
 };
@@ -43,6 +52,7 @@ const FormContent: Component<{
 }> = (props) => {
   const navigate = useNavigate();
   const notifications = useNotifications();
+  usePageTitle(() => props.form.title);
 
   const [picked, setPicked] = createSignal<Audience | null>(null);
   const [reviewing, setReviewing] = createSignal(false);
@@ -51,15 +61,26 @@ const FormContent: Component<{
   const audience = () =>
     picked() ?? (audiences().length === 1 ? audiences()[0] : null);
 
+  const available = () =>
+    audiences().length > 0 &&
+    (props.form.sessions.length > 0 || props.form.disableSessionSelection);
+
+  // The cart's page needs the new token, so registering waits for the API.
+  const register = action(function* (payload: Record<string, unknown>) {
+    const created: CreateRegistrationResponse =
+      yield request<CreateRegistrationResponse>(
+        "public/registration",
+        Method.POST,
+        {
+          body: payload,
+        },
+      );
+    return created;
+  });
+
   async function handleSubmit(payload: Record<string, unknown>) {
     await runAction({
-      action: () =>
-        request<CreateRegistrationResponse>(
-          "public/registration",
-          Method.POST,
-          undefined,
-          payload,
-        ),
+      action: () => register(payload),
       notify: notifications,
       onSuccess: (created) => navigate(`/registrations/${created.token}`),
       conflictMessage:
@@ -85,7 +106,7 @@ const FormContent: Component<{
       </Show>
 
       <Show
-        when={audiences().length > 0}
+        when={available()}
         fallback={<p>Este formulario no está disponible por ahora.</p>}
       >
         <Show
@@ -99,6 +120,7 @@ const FormContent: Component<{
               audience={current()}
               submitLabel="Confirmar y continuar"
               requirePrivacyConsent
+              autofill
               onSubmit={handleSubmit}
               onReviewChange={setReviewing}
             />

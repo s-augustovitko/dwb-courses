@@ -1,5 +1,5 @@
 import { type Component, For, Show } from "solid-js";
-import { IconTrash } from "~/components/icons";
+import { RemoveButton } from "~/components/global";
 import type { CurrencyRef } from "~/models";
 
 type Props = {
@@ -26,7 +26,7 @@ export const FormCurrenciesTable: Component<Props> = (props) => (
           each={props.currencies}
           fallback={
             <tr>
-              <td colSpan={props.canAdmin ? 3 : 2}>
+              <td colspan={props.canAdmin ? 3 : 2}>
                 Este formulario no tiene monedas configuradas
               </td>
             </tr>
@@ -46,16 +46,12 @@ export const FormCurrenciesTable: Component<Props> = (props) => (
                       </span>
                     }
                   >
-                    <button
-                      type="button"
-                      aria-label={`Quitar ${currency.displayName}`}
+                    <RemoveButton
+                      verb="Quitar"
+                      name={currency.displayName}
+                      title="Quitar moneda"
                       onClick={() => props.onRemove(currency)}
-                    >
-                      <IconTrash
-                        title="Quitar moneda"
-                        class="is-size-5 has-text-danger"
-                      />
-                    </button>
+                    />
                   </Show>
                 </td>
               </Show>

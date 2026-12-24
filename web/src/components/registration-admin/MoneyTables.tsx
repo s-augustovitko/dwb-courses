@@ -17,35 +17,42 @@ export const PaymentsTable: Component<{
           <th>Fecha</th>
           <th>Método</th>
           <th class="has-text-right">Monto</th>
-          <th />
+          <th>
+            <span class="is-sr-only">Detalles</span>
+          </th>
         </tr>
       </thead>
       <tbody>
         <For
           each={props.payments}
+          // Payments have no id and are only ever appended, so a row is its position.
+          keyed={false}
           fallback={
             <tr>
-              <td colSpan={4}>Aún no hay pagos</td>
+              <td colspan={4}>Aún no hay pagos</td>
             </tr>
           }
         >
           {(payment) => (
             <tr>
-              <td>{formatDateTime(payment.createdAt)}</td>
-              <td>{paymentMethodLabels[payment.method]}</td>
+              <td>{formatDateTime(payment().createdAt)}</td>
+              <td>{paymentMethodLabels[payment().method]}</td>
               <Amount
-                cents={payment.amountCents}
+                cents={payment().amountCents}
                 currency={props.currency}
-                minus={payment.method === "REFUND" ? "refund" : undefined}
+                minus={payment().method === "REFUND" ? "refund" : undefined}
               />
               <td class="has-text-right">
-                <Show when={payment.providerReference || payment.note}>
+                <Show when={payment().providerReference || payment().note}>
                   <button
                     type="button"
-                    aria-label="Ver detalles del pago"
-                    onClick={() => props.onViewDetails(payment)}
+                    aria-label={`Ver detalles del pago del ${formatDateTime(payment().createdAt)}`}
+                    onClick={() => props.onViewDetails(payment())}
                   >
-                    <IconInfo title="Ver detalles" class="has-text-info" />
+                    <IconInfo
+                      title="Ver detalles"
+                      class="has-text-info-on-scheme"
+                    />
                   </button>
                 </Show>
               </td>

@@ -2,6 +2,9 @@ package registration
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -31,18 +34,39 @@ func (s server) Update(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
+	cart, err := s.update(ctx, s.Logger(c), body)
+	if err != nil {
+		return updateError(err)
+	}
+
+	return api.Success(c, cart)
+}
+
+func updateError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotDraft):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrInvalidSelection):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+func (s server) update(
+	ctx context.Context,
+	logger *slog.Logger,
+	body updateRequest,
+) (cartResponse, error) {
 	var cart cartResponse
 
-	err = api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	err := api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		row, err := orderByToken(ctx, q, body.Token)
 		if err != nil {
 			return err
 		}
 
-		if err := requireDraft(
-			row.Status,
-			row.PaymentPendingAt,
-		); err != nil {
+		if err := s.requireDraft(row.Status, row.PaymentPendingAt); err != nil {
 			return err
 		}
 
@@ -50,11 +74,8 @@ func (s server) Update(c fiber.Ctx) error {
 
 		return err
 	})
-	if err != nil {
-		return err
-	}
 
-	return api.Success(c, cart)
+	return cart, err
 }
 
 func (s server) rebuildDraft(
@@ -70,7 +91,7 @@ func (s server) rebuildDraft(
 
 	formCurrencies, err := q.ListActiveFormCurrencies(ctx, form.ID)
 	if err != nil {
-		return cartResponse{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return cartResponse{}, fmt.Errorf("list form currencies: %w", err)
 	}
 
 	if err := checkAudience(
@@ -88,14 +109,15 @@ func (s server) rebuildDraft(
 		},
 	)
 	if err != nil {
-		return cartResponse{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return cartResponse{}, fmt.Errorf("update order currency: %w", err)
 	}
 
 	order := orderRef{id: row.ID, currency: body.CurrencyCode}
 
-	if err := s.applySelection(ctx, q, form, sub, order, body); err != nil {
+	reg := registrationRef{form: form, sub: sub, order: order}
+	if err := s.applySelection(ctx, q, reg, body); err != nil {
 		return cartResponse{}, err
 	}
 
-	return loadCart(ctx, q, row.ID)
+	return loadCart(ctx, q, row.ID, s.pendingWindow())
 }

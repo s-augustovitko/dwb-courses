@@ -1,29 +1,29 @@
 import {
+  action,
   type Component,
-  createEffect,
-  createResource,
   createSignal,
+  onFlush,
   Show,
+  type StoreSetter,
 } from "solid-js";
-import {
-  Accordion,
-  ActiveConfirmModal,
-  ActiveTabs,
-  useActiveParam,
-} from "~/components/global";
-import type { CurrencyRef, Discount, PricedItem } from "~/models";
+import { Accordion, ActiveConfirmModal, ActiveTabs } from "~/components/global";
+import type { CurrencyRef, Discount } from "~/models";
 import { useNotifications, useSession } from "~/stores";
-import { Method, request, runOptimistic, toPriceList } from "~/utils";
-import {
-  CreateUpdateDiscountModal,
-  type CreateUpdateDiscountSchema,
-} from "./CreateUpdateDiscountModal";
+import { Method, request, runAction, toPrices } from "~/utils";
+import { CreateUpdateDiscountModal } from "./CreateUpdateDiscountModal";
 import { DiscountTable } from "./DiscountTable";
+import type { CreateUpdateDiscountSchema } from "./discountSchema";
 
 type Props = {
   formId: string;
+  /** The `discountsActive` tab, read by the page. */
+  isActive: boolean;
   currencies: CurrencyRef[];
-  onItems?: (items: PricedItem[]) => void;
+
+  /** The page loads the discounts, so it can check their prices. */
+  discounts: Discount[];
+  setDiscounts: StoreSetter<Discount[]>;
+  onRefresh: () => void;
 };
 
 export const DiscountsSection: Component<Props> = (props) => {
@@ -38,17 +38,7 @@ export const DiscountsSection: Component<Props> = (props) => {
     hintText: values.hintText,
     cutoffDate:
       values.discountType === "EARLY_BIRD" ? values.cutoffDate : undefined,
-    prices: toPriceList(values.prices, props.currencies),
-  });
-
-  const isActive = useActiveParam("discountsActive");
-  const [discounts, { mutate: setDiscounts }] = createResource(
-    () => String(isActive()),
-    (active) => request<Discount[]>(basePath(), Method.GET, { active }),
-  );
-
-  createEffect(() => {
-    props.onItems?.((discounts() ?? []).filter((d) => d.isActive));
+    prices: toPrices(values.prices, props.currencies),
   });
 
   const [createOpen, setCreateOpen] = createSignal(false);
@@ -60,106 +50,101 @@ export const DiscountsSection: Component<Props> = (props) => {
     active: boolean;
   } | null>(null);
 
+  // Modals close right away, not when the request they started settles.
   function closeModal() {
-    setCreateOpen(false);
-    setUpdateDiscount(null);
+    onFlush(() => {
+      setCreateOpen(false);
+      setUpdateDiscount(null);
+    });
   }
 
-  async function handleCreateOptimistically(
-    values: CreateUpdateDiscountSchema,
+  const createDiscount = action(function* (
+    payload: ReturnType<typeof toDiscountPayload>,
   ) {
-    const payload = toDiscountPayload(values);
-    const tempId = crypto.randomUUID();
-    const previous = discounts() ?? [];
-    setDiscounts([
-      ...previous,
-      {
+    props.setDiscounts((list) => {
+      list.push({
         ...payload,
-        id: tempId,
-        sortOrder: previous.length + 1,
+        id: crypto.randomUUID(),
+        sortOrder: list.length + 1,
         isActive: true,
-      },
-    ]);
-    closeModal();
+      });
+    });
+    yield request<Discount>(basePath(), Method.POST, { body: payload });
+    props.onRefresh();
+  });
 
-    await runOptimistic({
-      action: () =>
-        request<Discount>(basePath(), Method.POST, undefined, payload),
-      onSuccess: (created) =>
-        setDiscounts((prev) =>
-          (prev ?? []).map((item) => (item.id === tempId ? created : item)),
-        ),
-      rollback: () => setDiscounts(previous),
+  const updateDiscountById = action(function* (
+    id: string,
+    payload: ReturnType<typeof toDiscountPayload>,
+  ) {
+    props.setDiscounts((list) => {
+      const discount = list.find((item) => item.id === id);
+      if (discount) Object.assign(discount, payload);
+    });
+    yield request<null>(`${basePath()}/${id}`, Method.PUT, { body: payload });
+    props.onRefresh();
+  });
+
+  const reorderDiscounts = action(function* (values: Discount[]) {
+    props.setDiscounts(() => values);
+    yield request<null>(`${basePath()}/order`, Method.PATCH, {
+      body: {
+        items: values.map((item, idx) => ({ id: item.id, order: idx + 1 })),
+      },
+    });
+    props.onRefresh();
+  });
+
+  const setDiscountActive = action(function* (id: string, active: boolean) {
+    props.setDiscounts((list) => list.filter((discount) => discount.id !== id));
+    yield request<null>(`${basePath()}/${id}/active`, Method.PATCH, {
+      body: {
+        active,
+      },
+    });
+    props.onRefresh();
+  });
+
+  function handleCreate(values: CreateUpdateDiscountSchema) {
+    closeModal();
+    return runAction({
+      action: () => createDiscount(toDiscountPayload(values)),
       successMessage: "Descuento creado",
       notify: notifications,
     });
   }
 
-  async function handleUpdateOptimistically(
-    values: CreateUpdateDiscountSchema,
-  ) {
+  function handleUpdate(values: CreateUpdateDiscountSchema) {
     const target = updateDiscount();
     if (!target) {
       return;
     }
 
-    const payload = toDiscountPayload(values);
-    const previous = discounts() ?? [];
-    setDiscounts(
-      previous.map((item) =>
-        item.id === target.id ? { ...item, ...payload } : item,
-      ),
-    );
     closeModal();
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `${basePath()}/${target.id}`,
-          Method.PUT,
-          undefined,
-          payload,
-        ),
-      rollback: () => setDiscounts(previous),
+    return runAction({
+      action: () => updateDiscountById(target.id, toDiscountPayload(values)),
       successMessage: "Descuento actualizado",
       notify: notifications,
     });
   }
 
-  async function handleReorderOptimistically(values: Discount[]) {
-    const previous = discounts() ?? [];
-    setDiscounts(values);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(`${basePath()}/order`, Method.PATCH, undefined, {
-          items: values.map((item, idx) => ({ id: item.id, order: idx + 1 })),
-        }),
-      rollback: () => setDiscounts(previous),
+  function handleReorder(values: Discount[]) {
+    return runAction({
+      action: () => reorderDiscounts(values),
       notify: notifications,
     });
   }
 
-  async function handleSetActiveOptimistically() {
+  async function handleSetActive() {
     const confirm = activeConfirm();
     if (!confirm) {
       return;
     }
     const { target, active } = confirm;
 
-    const previous = discounts() ?? [];
-    setDiscounts(previous.filter((d) => d.id !== target.id));
-    setActiveConfirm(null);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `${basePath()}/${target.id}/active`,
-          Method.PATCH,
-          undefined,
-          { active },
-        ),
-      rollback: () => setDiscounts(previous),
+    onFlush(() => setActiveConfirm(null));
+    await runAction({
+      action: () => setDiscountActive(target.id, active),
       successMessage: `Descuento ${active ? "habilitado" : "deshabilitado"}`,
       notify: notifications,
     });
@@ -169,11 +154,11 @@ export const DiscountsSection: Component<Props> = (props) => {
     <Accordion title="Descuentos">
       <div class="level">
         <div class="level-left">
-          <ActiveTabs param="discountsActive" />
+          <ActiveTabs param="discountsActive" label="Descuentos" />
         </div>
 
         <div class="level-right">
-          <Show when={canWrite() && isActive()}>
+          <Show when={canWrite() && props.isActive}>
             <button
               type="button"
               class="button is-primary"
@@ -186,11 +171,11 @@ export const DiscountsSection: Component<Props> = (props) => {
       </div>
 
       <DiscountTable
-        discounts={discounts() ?? []}
+        discounts={props.discounts}
         currencies={props.currencies}
         canWrite={canWrite()}
-        isActive={isActive()}
-        onReorder={handleReorderOptimistically}
+        isActive={props.isActive}
+        onReorder={handleReorder}
         onUpdate={setUpdateDiscount}
         onSetActive={(target, active) => setActiveConfirm({ target, active })}
       />
@@ -199,12 +184,11 @@ export const DiscountsSection: Component<Props> = (props) => {
         open={createOpen() || Boolean(updateDiscount())}
         discount={updateDiscount()}
         currencies={props.currencies}
-        onClose={closeModal}
-        onSubmit={
-          updateDiscount()
-            ? handleUpdateOptimistically
-            : handleCreateOptimistically
-        }
+        onClose={() => {
+          setCreateOpen(false);
+          setUpdateDiscount(null);
+        }}
+        onSubmit={updateDiscount() ? handleUpdate : handleCreate}
       />
 
       <ActiveConfirmModal
@@ -212,7 +196,7 @@ export const DiscountsSection: Component<Props> = (props) => {
         pending={activeConfirm()}
         name={activeConfirm()?.target.name ?? ""}
         onCancel={() => setActiveConfirm(null)}
-        onConfirm={handleSetActiveOptimistically}
+        onConfirm={handleSetActive}
       />
     </Accordion>
   );

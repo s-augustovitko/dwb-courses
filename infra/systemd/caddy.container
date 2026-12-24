@@ -4,14 +4,22 @@ Description=Caddy
 [Container]
 Image=localhost/dwb-courses-web:current
 EnvironmentFile=%h/app/secrets/caddy.env
-Volume=caddy_data:/data
-# Host network keeps the real client IP, a published port would hide it
+# :U chowns the volume to the image user
+Volume=caddy_data:/data:U
+# Host network keeps the real client IP
 Network=host
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
 AddCapability=NET_BIND_SERVICE
 PodmanArgs={{ podman_args.caddy }}
+# wget -T because Debian's podman ignores HealthTimeout
+HealthCmd=wget -T 5 -q --spider http://127.0.0.1:2020/healthz
+HealthInterval=10s
+# kill: podman's in-place restart loses the published port and health timer
+HealthOnFailure=kill
+# start waits for the first healthy check
+Notify=healthy
 
 [Service]
 Restart=always

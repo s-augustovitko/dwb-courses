@@ -2,6 +2,10 @@ package meal
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -27,33 +31,63 @@ func (s server) Create(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	var (
-		newMeal database.Meal
-		prices  []database.MealPrice
-	)
+	created, err := s.create(ctx, s.Logger(c), body)
+	if err != nil {
+		return createError(err)
+	}
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	return api.Success(c, created)
+}
+
+func createError(err error) error {
+	switch {
+	case errors.Is(err, validate.ErrDateOutOfRange),
+		errors.Is(err, pricing.ErrPricesMismatch):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+func (s server) create(
+	ctx context.Context,
+	logger *slog.Logger,
+	body createRequest,
+) (mealResponse, error) {
+	err := validate.CheckDate(
+		body.MealDate,
+		sql.NullInt64{Int64: 0, Valid: false},
+	)
+	if err != nil {
+		return mealResponse{}, err
+	}
+
+	var created mealResponse
+
+	err = api.WithTx(ctx, s, logger, func(q *database.Queries) error {
+		if _, err := q.GetFormById(ctx, body.FormID[:]); err != nil {
+			return fmt.Errorf("load form %s: %w", body.FormID, err)
+		}
+
 		var err error
 
-		newMeal, prices, err = insertMeal(ctx, q, body)
+		created, err = insertMeal(ctx, q, body)
 
 		return err
 	})
-	if err != nil {
-		return err
-	}
 
-	return api.Success(c, mealResFromDB(newMeal, pricing.MealPrices(prices)))
+	return created, err
 }
 
+// insertMeal stores the meal at the end of the form's active ones.
 func insertMeal(
 	ctx context.Context,
 	q *database.Queries,
 	body createRequest,
-) (database.Meal, []database.MealPrice, error) {
+) (mealResponse, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return database.Meal{}, nil, api.Error(api.ErrorTypeUnexpected, err)
+		return mealResponse{}, fmt.Errorf("new meal id: %w", err)
 	}
 
 	nextOrder, err := q.GetNextMealSortOrder(
@@ -64,10 +98,13 @@ func insertMeal(
 		},
 	)
 	if err != nil {
-		return database.Meal{}, nil, api.Error(api.ErrorTypeFromSQL(err), err)
+		return mealResponse{}, fmt.Errorf(
+			"next meal sort order: %w",
+			err,
+		)
 	}
 
-	created, err := q.CreateMeal(ctx, database.CreateMealParams{
+	meal, err := q.CreateMeal(ctx, database.CreateMealParams{
 		ID:        id[:],
 		FormID:    body.FormID[:],
 		Name:      body.Name,
@@ -76,23 +113,29 @@ func insertMeal(
 		MealDate:  body.MealDate.UTC().Unix(),
 	})
 	if err != nil {
-		return database.Meal{}, nil, api.Error(api.ErrorTypeFromSQL(err), err)
+		return mealResponse{}, fmt.Errorf(
+			"create meal in form %s: %w",
+			body.FormID,
+			err,
+		)
 	}
 
-	if err := replacePrices(
-		ctx,
-		q,
-		body.FormID[:],
-		created.ID,
-		body.Prices,
-	); err != nil {
-		return database.Meal{}, nil, err
-	}
-
-	prices, err := q.ListMealPrices(ctx, created.ID)
+	err = replacePrices(ctx, q, validate.FormItemPath{
+		ID:     id,
+		FormID: body.FormID,
+	}, body.Prices)
 	if err != nil {
-		return database.Meal{}, nil, api.Error(api.ErrorTypeFromSQL(err), err)
+		return mealResponse{}, err
 	}
 
-	return created, prices, nil
+	rows, err := q.ListMealPrices(ctx, id[:])
+	if err != nil {
+		return mealResponse{}, fmt.Errorf(
+			"list prices of meal %s: %w",
+			id,
+			err,
+		)
+	}
+
+	return mealResFromDB(meal, pricing.MealPrices(rows)), nil
 }

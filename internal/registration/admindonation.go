@@ -2,6 +2,9 @@ package registration
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -23,13 +26,37 @@ func (s server) AdminEditDonation(c fiber.Ctx) error {
 		return api.Error(api.ErrorTypeBadRequest, err)
 	}
 
-	return s.editOrder(
-		c,
-		body.ID,
-		func(ctx context.Context, q *database.Queries, order database.GetOrderByIdRow) error {
-			return s.editDonation(ctx, q, order, body.DonationCents)
+	ctx, cancel := s.Cfg().MdCtx(c)
+	defer cancel()
+
+	view, err := s.changeOrder(ctx, s.Logger(c), orderEdit{
+		orderID: body.ID,
+		guard:   s.requireEditable,
+		change: func(ctx context.Context, tx *sql.Tx, order database.GetOrderByIdRow) error {
+			return s.editDonation(
+				ctx,
+				database.New(tx),
+				order,
+				body.DonationCents,
+			)
 		},
-	)
+	})
+	if err != nil {
+		return adminEditDonationError(err)
+	}
+
+	return api.Success(c, view)
+}
+
+func adminEditDonationError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotEditable):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrInvalidSelection):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
 }
 
 func (s server) editDonation(
@@ -44,13 +71,18 @@ func (s server) editDonation(
 	}
 
 	if err := q.ClearOrderDonationItem(ctx, order.ID); err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("clear donation: %w", err)
 	}
 
 	if cents > 0 {
-		maxCents := s.Cfg().Registration.MaxDonationCents
-
-		err := addDonation(ctx, q, form, order.ID, cents, maxCents)
+		err := s.addDonation(
+			ctx,
+			q,
+			form,
+			database.CreateOrderDonationItemParams{
+				ID: nil, OrderID: order.ID, AmountCents: cents,
+			},
+		)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,10 @@ package session
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -27,36 +31,63 @@ func (s server) Create(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	var (
-		newSession database.Session
-		prices     []database.SessionPrice
-	)
+	created, err := s.create(ctx, s.Logger(c), body)
+	if err != nil {
+		return createError(err)
+	}
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	return api.Success(c, created)
+}
+
+func createError(err error) error {
+	switch {
+	case errors.Is(err, validate.ErrDateOutOfRange),
+		errors.Is(err, pricing.ErrPricesMismatch):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+func (s server) create(
+	ctx context.Context,
+	logger *slog.Logger,
+	body createRequest,
+) (sessionResponse, error) {
+	err := validate.CheckDate(
+		body.SessionDate,
+		sql.NullInt64{Int64: 0, Valid: false},
+	)
+	if err != nil {
+		return sessionResponse{}, err
+	}
+
+	var created sessionResponse
+
+	err = api.WithTx(ctx, s, logger, func(q *database.Queries) error {
+		if _, err := q.GetFormById(ctx, body.FormID[:]); err != nil {
+			return fmt.Errorf("load form %s: %w", body.FormID, err)
+		}
+
 		var err error
 
-		newSession, prices, err = insertSession(ctx, q, body)
+		created, err = insertSession(ctx, q, body)
 
 		return err
 	})
-	if err != nil {
-		return err
-	}
 
-	return api.Success(
-		c,
-		sessionResFromDB(newSession, pricing.SessionPrices(prices)),
-	)
+	return created, err
 }
 
+// insertSession stores the session at the end of the form's active ones.
 func insertSession(
 	ctx context.Context,
 	q *database.Queries,
 	body createRequest,
-) (database.Session, []database.SessionPrice, error) {
+) (sessionResponse, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return database.Session{}, nil, api.Error(api.ErrorTypeUnexpected, err)
+		return sessionResponse{}, fmt.Errorf("new session id: %w", err)
 	}
 
 	nextOrder, err := q.GetNextSessionSortOrder(
@@ -67,13 +98,13 @@ func insertSession(
 		},
 	)
 	if err != nil {
-		return database.Session{}, nil, api.Error(
-			api.ErrorTypeFromSQL(err),
+		return sessionResponse{}, fmt.Errorf(
+			"next session sort order: %w",
 			err,
 		)
 	}
 
-	created, err := q.CreateSession(ctx, database.CreateSessionParams{
+	session, err := q.CreateSession(ctx, database.CreateSessionParams{
 		ID:          id[:],
 		FormID:      body.FormID[:],
 		Name:        body.Name,
@@ -82,29 +113,29 @@ func insertSession(
 		SessionDate: body.SessionDate.UTC().Unix(),
 	})
 	if err != nil {
-		return database.Session{}, nil, api.Error(
-			api.ErrorTypeFromSQL(err),
+		return sessionResponse{}, fmt.Errorf(
+			"create session in form %s: %w",
+			body.FormID,
 			err,
 		)
 	}
 
-	if err := replacePrices(
-		ctx,
-		q,
-		body.FormID[:],
-		created.ID,
-		body.Prices,
-	); err != nil {
-		return database.Session{}, nil, err
-	}
-
-	prices, err := q.ListSessionPrices(ctx, created.ID)
+	err = replacePrices(ctx, q, validate.FormItemPath{
+		ID:     id,
+		FormID: body.FormID,
+	}, body.Prices)
 	if err != nil {
-		return database.Session{}, nil, api.Error(
-			api.ErrorTypeFromSQL(err),
+		return sessionResponse{}, err
+	}
+
+	rows, err := q.ListSessionPrices(ctx, id[:])
+	if err != nil {
+		return sessionResponse{}, fmt.Errorf(
+			"list prices of session %s: %w",
+			id,
 			err,
 		)
 	}
 
-	return created, prices, nil
+	return sessionResFromDB(session, pricing.SessionPrices(rows)), nil
 }

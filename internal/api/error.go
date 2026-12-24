@@ -24,6 +24,14 @@ const (
 	ErrorTypeLastAdmin    ErrorType = "LAST_ADMIN"
 	ErrorTypeNotFound     ErrorType = "NOT_FOUND"
 	ErrorTypeConflict     ErrorType = "CONFLICT"
+	// ErrorTypeCartChanged: the draft total changed with the current prices.
+	ErrorTypeCartChanged ErrorType = "CART_CHANGED"
+	// ErrorTypeSelectionUnavailable: part of a stored selection is no longer
+	// offered.
+	ErrorTypeSelectionUnavailable ErrorType = "SELECTION_UNAVAILABLE"
+	// ErrorTypeSelectionChanged: items or a donation no longer offered were
+	// removed from the draft.
+	ErrorTypeSelectionChanged ErrorType = "SELECTION_CHANGED"
 )
 
 // Code maps an ErrorType to its HTTP status code.
@@ -37,7 +45,8 @@ func (e ErrorType) Code() int {
 		return fiber.StatusBadRequest
 	case ErrorTypeNotFound:
 		return fiber.StatusNotFound
-	case ErrorTypeConflict:
+	case ErrorTypeConflict, ErrorTypeCartChanged,
+		ErrorTypeSelectionUnavailable, ErrorTypeSelectionChanged:
 		return fiber.StatusConflict
 	case ErrorTypeUnexpected, ErrorTypeEmailSend:
 		return fiber.StatusInternalServerError
@@ -71,21 +80,25 @@ func ErrorTypeFromSQL(err error) ErrorType {
 // ErrorHandler is the Fiber error handler. The message is always an ErrorType,
 // which the SPA translates.
 func ErrorHandler(c fiber.Ctx, err error) error {
-	appErr, isAppErr := errors.AsType[AppError](err)
-	if !isAppErr {
-		appErr = AppError{
-			Code:    fiber.StatusInternalServerError,
-			Message: string(ErrorTypeUnexpected),
-			Err:     err,
-		}
+	return toAppError(err).Send(c)
+}
 
-		if fiberErr, ok := errors.AsType[*fiber.Error](err); ok {
-			appErr.Code = fiberErr.Code
-			appErr.Message = string(fiberErrorType(fiberErr.Code))
+// toAppError is the answer for err: an AppError as is, a Fiber error by its
+// status, and any other error classified with ErrorTypeFromSQL.
+func toAppError(err error) AppError {
+	if appErr, ok := errors.AsType[AppError](err); ok {
+		return appErr
+	}
+
+	if fiberErr, ok := errors.AsType[*fiber.Error](err); ok {
+		return AppError{
+			Code:    fiberErr.Code,
+			Message: string(fiberErrorType(fiberErr.Code)),
+			Err:     err,
 		}
 	}
 
-	return appErr.Send(c)
+	return Error(ErrorTypeFromSQL(err), err)
 }
 
 func fiberErrorType(code int) ErrorType {

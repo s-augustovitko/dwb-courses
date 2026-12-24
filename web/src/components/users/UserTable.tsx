@@ -1,6 +1,10 @@
 import { type Component, For, Show } from "solid-js";
-import { SortHeader } from "~/components/global";
-import { IconEdit, IconTrash } from "~/components/icons";
+import {
+  EditButton,
+  EmptyTableText,
+  RemoveButton,
+  SortHeader,
+} from "~/components/global";
 import { roleMap, type User } from "~/models";
 import { formatDate, type SortDir } from "~/utils";
 
@@ -9,6 +13,7 @@ type SortKey = keyof User;
 type Props = {
   users: User[];
   currentUserId?: string;
+  emptyText: string;
 
   sortKey: SortKey | "";
   sortDir: SortDir;
@@ -27,7 +32,7 @@ const columns: { key: SortKey; label: string }[] = [
 
 export const UserTable: Component<Props> = (props) => (
   <div class="table-container">
-    <table class="table is-fullwidth is-hoverable">
+    <table class="table is-fullwidth is-hoverable mb-0">
       <thead>
         <tr>
           <For each={columns}>
@@ -46,24 +51,14 @@ export const UserTable: Component<Props> = (props) => (
       </thead>
 
       <tbody>
-        <For
-          each={props.users}
-          fallback={
-            <tr>
-              <td colSpan={5}>No hay usuarios</td>
-            </tr>
-          }
-        >
+        <For each={props.users}>
           {(user) => (
             <tr>
               <td>{user.name}</td>
               <td>{user.email}</td>
               <td>
                 <span
-                  class="tag is-info"
-                  classList={{
-                    "is-light": user.role !== "ADMIN",
-                  }}
+                  class={["tag is-info", { "is-light": user.role !== "ADMIN" }]}
                 >
                   {roleMap[user.role]}
                 </span>
@@ -72,26 +67,16 @@ export const UserTable: Component<Props> = (props) => (
               <td>
                 <Show when={user.id !== props.currentUserId}>
                   <div class="buttons">
-                    <button
-                      type="button"
-                      aria-label={`Editar rol de ${user.name}`}
+                    <EditButton
+                      name={`rol de ${user.name}`}
+                      title="Editar rol"
                       onClick={() => props.onUpdateRole(user)}
-                    >
-                      <IconEdit
-                        title="Editar rol"
-                        class="is-size-5 has-text-info"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Eliminar ${user.name}`}
+                    />
+                    <RemoveButton
+                      verb="Eliminar"
+                      name={user.name}
                       onClick={() => props.onDelete(user)}
-                    >
-                      <IconTrash
-                        title="Eliminar"
-                        class="is-size-5 has-text-danger"
-                      />
-                    </button>
+                    />
                   </div>
                 </Show>
               </td>
@@ -100,5 +85,6 @@ export const UserTable: Component<Props> = (props) => (
         </For>
       </tbody>
     </table>
+    <EmptyTableText empty={props.users.length === 0} text={props.emptyText} />
   </div>
 );

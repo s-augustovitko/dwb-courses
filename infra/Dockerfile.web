@@ -1,4 +1,6 @@
-FROM docker.io/library/caddy:2-alpine
+FROM docker.io/library/caddy:2.11.9-alpine
 
 COPY infra/config/Caddyfile /etc/caddy/Caddyfile
 COPY web/dist /srv
+
+USER 1001

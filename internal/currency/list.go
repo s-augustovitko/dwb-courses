@@ -1,6 +1,8 @@
 package currency
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -23,7 +25,7 @@ func (s server) List(c fiber.Ctx) error {
 
 	currencies, err := database.New(s.DB()).ListCurrencies(ctx, params.Active)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list currencies: %w", err)
 	}
 
 	out := make([]currencyResponse, 0, len(currencies))

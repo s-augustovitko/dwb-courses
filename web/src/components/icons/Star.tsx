@@ -15,7 +15,6 @@ export const IconStar: Component<Props> = (props) => (
       height="1em"
       width="1em"
       xmlns="http://www.w3.org/2000/svg"
-      style="overflow: visible;"
     >
       <path d={STAR_PATH} />
     </svg>
@@ -33,7 +32,6 @@ export const IconStarFilled: Component<Props> = (props) => (
       height="1em"
       width="1em"
       xmlns="http://www.w3.org/2000/svg"
-      style="overflow: visible;"
     >
       <path d={STAR_PATH} />
     </svg>

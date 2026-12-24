@@ -4,12 +4,17 @@ package pricing
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 
-	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
 	"dwb-courses/internal/validate"
 )
+
+// ErrPricesMismatch rejects prices that are not exactly one per currency the
+// form offers.
+var ErrPricesMismatch = errors.New("prices must match the form's currencies")
 
 // Price is an amount in cents for one currency, as returned by the API.
 type Price struct {
@@ -70,23 +75,50 @@ func (b ByItem) PricesFor(itemID []byte) []Price {
 	return []Price{}
 }
 
-// ReplacePrices makes prices the item's only prices: deleteAll drops the
-// current ones, insertOne adds one. prices must hold exactly one price per
-// currency the form
-// offers (the request tags make codes unique).
+// Replacement is the new prices of one item of a form: DeleteAll drops the
+// current ones and InsertOne adds one.
+type Replacement struct {
+	FormID    []byte
+	Prices    []validate.PriceField
+	DeleteAll func() error
+	InsertOne func(validate.PriceField) error
+}
+
+// ReplacePrices makes r.Prices the item's only prices. They must hold exactly
+// one price per currency the form offers (the request tags make codes unique).
 func ReplacePrices(
 	ctx context.Context,
 	q *database.Queries,
-	formID []byte,
-	prices []validate.PriceField,
-	deleteAll func() error,
-	insertOne func(validate.PriceField) error,
+	r Replacement,
 ) error {
+	formID, prices := r.FormID, r.Prices
+
 	offered, err := q.ListFormCurrencies(ctx, formID)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list form currencies: %w", err)
 	}
 
+	if !matchesOffered(prices, offered) {
+		return fmt.Errorf("form %x: %w", formID, ErrPricesMismatch)
+	}
+
+	if err := r.DeleteAll(); err != nil {
+		return fmt.Errorf("delete prices: %w", err)
+	}
+
+	for _, price := range prices {
+		if err := r.InsertOne(price); err != nil {
+			return fmt.Errorf("insert %s price: %w", price.CurrencyCode, err)
+		}
+	}
+
+	return nil
+}
+
+func matchesOffered(
+	prices []validate.PriceField,
+	offered []database.ListFormCurrenciesRow,
+) bool {
 	for _, price := range prices {
 		isOffered := slices.ContainsFunc(
 			offered,
@@ -95,23 +127,9 @@ func ReplacePrices(
 			},
 		)
 		if !isOffered {
-			return api.Error(api.ErrorTypeBadRequest, nil)
+			return false
 		}
 	}
 
-	if len(prices) != len(offered) {
-		return api.Error(api.ErrorTypeBadRequest, nil)
-	}
-
-	if err := deleteAll(); err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	for _, price := range prices {
-		if err := insertOne(price); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-	}
-
-	return nil
+	return len(prices) == len(offered)
 }

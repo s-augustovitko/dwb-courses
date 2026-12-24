@@ -1,8 +1,12 @@
-FROM docker.io/oven/bun:canary-alpine
+FROM docker.io/oven/bun:1.4.5
+
+# Vite writes its dependency cache under /app/node_modules.
+RUN install -d -o bun -g bun /app
+USER bun
 
 WORKDIR /app
 
-COPY package.json bun.lock tsconfig.json vite.config.ts index.html ./
+COPY --chown=bun:bun package.json bun.lock tsconfig.json vite.config.ts index.html ./
 RUN bun i
 
 CMD ["bun", "run", "dev"]

@@ -1,31 +1,30 @@
 import {
+  action,
   type Component,
-  createEffect,
-  createResource,
   createSignal,
+  onFlush,
   Show,
+  type StoreSetter,
 } from "solid-js";
-import {
-  Accordion,
-  ActiveConfirmModal,
-  ActiveTabs,
-  useActiveParam,
-} from "~/components/global";
-import type { CurrencyRef, PricedItem } from "~/models";
+import { Accordion, ActiveConfirmModal, ActiveTabs } from "~/components/global";
+import type { CurrencyRef } from "~/models";
 import { useNotifications, useSession } from "~/stores";
-import { Method, request, runOptimistic, toPriceList } from "~/utils";
+import { Method, request, runAction, toPrices } from "~/utils";
 import { capitalize, type DatedItem, type DatedItemConfig } from "./config";
 import { DatedItemModal, type DatedItemSchema } from "./DatedItemModal";
 import { DatedItemTable } from "./DatedItemTable";
 
-type ItemResponse = Omit<DatedItem, "date"> &
-  Partial<Record<DatedItemConfig["dateKey"], string>>;
-
 type Props = {
   config: DatedItemConfig;
   formId: string;
+  /** The section's tab, read from its `activeParam` by the page. */
+  isActive: boolean;
   currencies: CurrencyRef[];
-  onItems?: (items: PricedItem[]) => void;
+
+  /** The page loads the items (see fetchDatedItems), so it can check their prices. */
+  items: DatedItem[];
+  setItems: StoreSetter<DatedItem[]>;
+  onRefresh: () => void;
 };
 
 export const DatedItemsSection: Component<Props> = (props) => {
@@ -34,30 +33,11 @@ export const DatedItemsSection: Component<Props> = (props) => {
 
   const basePath = () => `form/${props.formId}/${props.config.path}`;
   const noun = () => capitalize(props.config.singular);
-  const toDatedItem = (raw: ItemResponse): DatedItem => ({
-    ...raw,
-    date: raw[props.config.dateKey] ?? "",
-  });
   const toPayload = (values: DatedItemSchema) => ({
     name: values.name,
     hintText: values.hintText,
     [props.config.dateKey]: values.date,
-    prices: toPriceList(values.prices, props.currencies),
-  });
-
-  const isActive = useActiveParam(props.config.activeParam);
-  const [items, { mutate: setItems }] = createResource(
-    () => String(isActive()),
-    async (active) => {
-      const list = await request<ItemResponse[]>(basePath(), Method.GET, {
-        active,
-      });
-      return list.map(toDatedItem);
-    },
-  );
-
-  createEffect(() => {
-    props.onItems?.((items() ?? []).filter((item) => item.isActive));
+    prices: toPrices(values.prices, props.currencies),
   });
 
   const [createOpen, setCreateOpen] = createSignal(false);
@@ -67,114 +47,104 @@ export const DatedItemsSection: Component<Props> = (props) => {
     active: boolean;
   } | null>(null);
 
+  // Modals close right away, not when the request they started settles.
   function closeModal() {
-    setCreateOpen(false);
-    setUpdateItem(null);
+    onFlush(() => {
+      setCreateOpen(false);
+      setUpdateItem(null);
+    });
   }
 
-  async function handleCreateOptimistically(values: DatedItemSchema) {
-    const tempId = crypto.randomUUID();
-    const previous = items() ?? [];
-    setItems([
-      ...previous,
-      {
+  const createItem = action(function* (values: DatedItemSchema) {
+    const prices = toPrices(values.prices, props.currencies);
+    props.setItems((list) => {
+      list.push({
         ...values,
-        id: tempId,
-        sortOrder: previous.length + 1,
+        id: crypto.randomUUID(),
+        sortOrder: list.length + 1,
         isActive: true,
-        prices: toPriceList(values.prices, props.currencies),
-      },
-    ]);
-    closeModal();
+        prices,
+      });
+    });
+    yield request<null>(basePath(), Method.POST, { body: toPayload(values) });
+    props.onRefresh();
+  });
 
-    await runOptimistic({
-      action: () =>
-        request<ItemResponse>(
-          basePath(),
-          Method.POST,
-          undefined,
-          toPayload(values),
-        ),
-      onSuccess: (created) =>
-        setItems((prev) =>
-          (prev ?? []).map((item) =>
-            item.id === tempId ? toDatedItem(created) : item,
-          ),
-        ),
-      rollback: () => setItems(previous),
+  const updateItemById = action(function* (
+    id: string,
+    values: DatedItemSchema,
+  ) {
+    const prices = toPrices(values.prices, props.currencies);
+    props.setItems((list) => {
+      const item = list.find((current) => current.id === id);
+      if (item) Object.assign(item, values, { prices });
+    });
+    yield request<null>(`${basePath()}/${id}`, Method.PUT, {
+      body: toPayload(values),
+    });
+    props.onRefresh();
+  });
+
+  const reorderItems = action(function* (values: DatedItem[]) {
+    props.setItems(() => values);
+    yield request<null>(`${basePath()}/order`, Method.PATCH, {
+      body: {
+        items: values.map((item, idx) => ({ id: item.id, order: idx + 1 })),
+      },
+    });
+    props.onRefresh();
+  });
+
+  const setItemActive = action(function* (id: string, active: boolean) {
+    props.setItems((list) => list.filter((item) => item.id !== id));
+    yield request<null>(`${basePath()}/${id}/active`, Method.PATCH, {
+      body: {
+        active,
+      },
+    });
+    props.onRefresh();
+  });
+
+  function handleCreate(values: DatedItemSchema) {
+    closeModal();
+    return runAction({
+      action: () => createItem(values),
       successMessage: `${noun()} creada`,
       notify: notifications,
     });
   }
 
-  async function handleUpdateOptimistically(values: DatedItemSchema) {
+  function handleUpdate(values: DatedItemSchema) {
     const target = updateItem();
     if (!target) {
       return;
     }
 
-    const previous = items() ?? [];
-    setItems(
-      previous.map((item) =>
-        item.id === target.id
-          ? {
-              ...item,
-              ...values,
-              prices: toPriceList(values.prices, props.currencies),
-            }
-          : item,
-      ),
-    );
     closeModal();
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `${basePath()}/${target.id}`,
-          Method.PUT,
-          undefined,
-          toPayload(values),
-        ),
-      rollback: () => setItems(previous),
+    return runAction({
+      action: () => updateItemById(target.id, values),
       successMessage: `${noun()} actualizada`,
       notify: notifications,
     });
   }
 
-  async function handleReorderOptimistically(values: DatedItem[]) {
-    const previous = items() ?? [];
-    setItems(values);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(`${basePath()}/order`, Method.PATCH, undefined, {
-          items: values.map((item, idx) => ({ id: item.id, order: idx + 1 })),
-        }),
-      rollback: () => setItems(previous),
+  function handleReorder(values: DatedItem[]) {
+    return runAction({
+      action: () => reorderItems(values),
       notify: notifications,
     });
   }
 
-  async function handleSetActiveOptimistically() {
+  async function handleSetActive() {
     const confirm = activeConfirm();
     if (!confirm) {
       return;
     }
     const { target, active } = confirm;
 
-    const previous = items() ?? [];
-    setItems(previous.filter((item) => item.id !== target.id));
-    setActiveConfirm(null);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `${basePath()}/${target.id}/active`,
-          Method.PATCH,
-          undefined,
-          { active },
-        ),
-      rollback: () => setItems(previous),
+    onFlush(() => setActiveConfirm(null));
+    await runAction({
+      action: () => setItemActive(target.id, active),
       successMessage: `${noun()} ${active ? "habilitada" : "deshabilitada"}`,
       notify: notifications,
     });
@@ -184,11 +154,14 @@ export const DatedItemsSection: Component<Props> = (props) => {
     <Accordion title={props.config.title}>
       <div class="level">
         <div class="level-left">
-          <ActiveTabs param={props.config.activeParam} />
+          <ActiveTabs
+            param={props.config.activeParam}
+            label={props.config.title}
+          />
         </div>
 
         <div class="level-right">
-          <Show when={canWrite() && isActive()}>
+          <Show when={canWrite() && props.isActive}>
             <button
               type="button"
               class="button is-primary"
@@ -202,11 +175,11 @@ export const DatedItemsSection: Component<Props> = (props) => {
 
       <DatedItemTable
         config={props.config}
-        items={items() ?? []}
+        items={props.items}
         currencies={props.currencies}
         canWrite={canWrite()}
-        isActive={isActive()}
-        onReorder={handleReorderOptimistically}
+        isActive={props.isActive}
+        onReorder={handleReorder}
         onUpdate={setUpdateItem}
         onSetActive={(target, active) => setActiveConfirm({ target, active })}
       />
@@ -216,10 +189,11 @@ export const DatedItemsSection: Component<Props> = (props) => {
         open={createOpen() || Boolean(updateItem())}
         item={updateItem()}
         currencies={props.currencies}
-        onClose={closeModal}
-        onSubmit={
-          updateItem() ? handleUpdateOptimistically : handleCreateOptimistically
-        }
+        onClose={() => {
+          setCreateOpen(false);
+          setUpdateItem(null);
+        }}
+        onSubmit={updateItem() ? handleUpdate : handleCreate}
       />
 
       <ActiveConfirmModal
@@ -227,7 +201,7 @@ export const DatedItemsSection: Component<Props> = (props) => {
         pending={activeConfirm()}
         name={activeConfirm()?.target.name ?? ""}
         onCancel={() => setActiveConfirm(null)}
-        onConfirm={handleSetActiveOptimistically}
+        onConfirm={handleSetActive}
       />
     </Accordion>
   );

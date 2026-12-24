@@ -1,15 +1,30 @@
 # Migrations stay applied, so keep each release compatible with the previous schema.
+# Swaps images, units and config with the previous release: running it twice goes back.
 - name: Rollback
   hosts: all
   remote_user: deploy
   environment: "{{ user_env }}"
+  vars:
+    units: "{{ home }}/.config/containers/systemd"
+    release: "{{ home }}/app/release"
   tasks:
     - name: Previous images exist
       ansible.builtin.command: "podman image exists localhost/dwb-courses-{{ item }}:previous"
       loop: "{{ images }}"
       changed_when: false
 
-    - name: Swap current and previous
+    - name: Previous units
+      ansible.builtin.stat:
+        path: "{{ release }}/previous/units"
+      register: previous_units
+
+    - name: Previous units exist
+      ansible.builtin.assert:
+        that: previous_units.stat.exists
+        fail_msg: No previous release to roll back to (only a deploy that changed the images saves one)
+        quiet: true
+
+    - name: Swap current and previous images
       ansible.builtin.shell: |
         set -e
         image=localhost/dwb-courses-{{ item }}
@@ -19,9 +34,34 @@
         podman rmi "$image:next"
       loop: "{{ images }}"
 
+    - name: Swap current and previous units and config
+      ansible.builtin.shell: |
+        set -e
+        rm -rf {{ release }}/next {{ release }}/incoming && mkdir -p {{ release }}/next
+        mv {{ units }} {{ release }}/next/units
+        mv {{ home }}/app/config.yaml {{ release }}/next/
+        mv {{ release }}/previous/units {{ units }}
+        mv {{ release }}/previous/config.yaml {{ home }}/app/
+        rm -rf {{ release }}/previous && mv {{ release }}/next {{ release }}/previous
+
+    - name: Certificates of the Caddy that runs next
+      ansible.builtin.include_tasks: tasks/caddy_data.yml
+
     - name: Services
       ansible.builtin.systemd_service:
         name: "{{ item }}"
         scope: user
+        daemon_reload: true
         state: restarted
-      loop: [api, caddy]
+      loop: [api, caddy, dozzle]
+
+    - name: Version now running
+      ansible.builtin.command: >-
+        podman image inspect --format '{{ '{{' }} index .Config.Labels "org.opencontainers.image.version" {{ '}}' }}'
+        localhost/dwb-courses-api:current
+      register: running
+      changed_when: false
+
+    - name: Rolled back
+      ansible.builtin.debug:
+        msg: "{{ running.stdout }} runs on {{ inventory_hostname }}"

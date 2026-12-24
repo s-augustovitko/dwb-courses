@@ -1,4 +1,5 @@
-import { type Component, createSignal } from "solid-js";
+import { action, type Component, createOptimistic } from "solid-js";
+import { BusyButton } from "./BusyButton";
 import { Modal } from "./Modal";
 
 type Props = {
@@ -6,21 +7,19 @@ type Props = {
   title: string;
   message: string;
   confirmLabel?: string;
+  /** Red confirm button, only for destructive actions. */
+  danger: boolean;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 };
 
 export const ConfirmModal: Component<Props> = (props) => {
-  const [loading, setLoading] = createSignal<boolean>(false);
-
-  const handleConfirm = async () => {
+  // True while the confirmation runs; reverts on its own when it settles.
+  const [loading, setLoading] = createOptimistic(false);
+  const confirm = action(function* () {
     setLoading(true);
-    try {
-      await props.onConfirm();
-    } finally {
-      setLoading(false);
-    }
-  };
+    yield props.onConfirm();
+  });
 
   return (
     <Modal
@@ -30,24 +29,27 @@ export const ConfirmModal: Component<Props> = (props) => {
       loading={loading()}
       footer={
         <div class="buttons">
-          <button
+          <BusyButton
             type="button"
             class="button"
+            busy={loading()}
             onClick={props.onCancel}
-            disabled={loading()}
           >
             Cancelar
-          </button>
+          </BusyButton>
 
-          <button
+          <BusyButton
             type="button"
-            class="button is-danger"
-            classList={{ "is-loading": loading() }}
-            onClick={handleConfirm}
-            disabled={loading()}
+            class={[
+              "button",
+              props.danger ? "is-danger" : "is-primary",
+              { "is-loading": loading() },
+            ]}
+            busy={loading()}
+            onClick={() => confirm()}
           >
             {props.confirmLabel ?? "Confirmar"}
-          </button>
+          </BusyButton>
         </div>
       }
     >
@@ -84,6 +86,7 @@ export const ActiveConfirmModal: Component<ActiveConfirmProps> = (props) => {
       title={`${label()} ${props.noun}`}
       message={message()}
       confirmLabel={label()}
+      danger={!props.pending?.active}
       onCancel={props.onCancel}
       onConfirm={props.onConfirm}
     />

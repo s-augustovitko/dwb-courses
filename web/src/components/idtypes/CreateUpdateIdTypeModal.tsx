@@ -1,5 +1,5 @@
-import { createForm, getValue, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form, getInput } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import { Input, Modal, ModalFooter, Switch } from "~/components/global";
 import type { IdType } from "~/models";
@@ -38,54 +38,60 @@ export type CreateUpdateIdTypeSchema = v.InferOutput<
   typeof createUpdateIdTypeSchema
 >;
 
-export const CreateUpdateIdTypeModal: Component<Props> = (props) => {
-  const [form, { Form, Field }] = createForm<CreateUpdateIdTypeSchema>({
-    validate: valiForm(createUpdateIdTypeSchema),
-    validateOn: "change",
-    initialValues: { label: "", maxLen: 20, allowLetters: false },
-  });
+const initialInput = (idType: IdType | null) => ({
+  label: idType?.label ?? "",
+  maxLen: idType?.maxLen ?? 20,
+  allowLetters: idType?.allowLetters ?? false,
+});
 
-  createEffect(() => {
-    if (props.open) {
-      reset(form, {
-        initialValues: {
-          label: props.idType?.label ?? "",
-          maxLen: props.idType?.maxLen ?? 20,
-          allowLetters: props.idType?.allowLetters ?? false,
-        },
-      });
-    }
-  });
+// A number input's text as the schema's number: empty is undefined, so the schema asks for one.
+const toNumber = (input: HTMLInputElement) =>
+  input.value === "" ? undefined : input.valueAsNumber;
+
+export const CreateUpdateIdTypeModal: Component<Props> = (props) => (
+  <Show when={props.open}>
+    <IdTypeForm {...props} />
+  </Show>
+);
+
+const IdTypeForm: Component<Props> = (props) => {
+  // Every opening starts from the id type being edited, or from the defaults.
+  const form = createMemo(() =>
+    createForm({
+      schema: createUpdateIdTypeSchema,
+      initialInput: initialInput(props.idType),
+      validate: "change",
+    }),
+  );
+  const allowLetters = () => getInput(form(), { path: ["allowLetters"] });
 
   return (
-    <Form
-      onSubmit={(values) =>
-        props.onSubmit(v.parse(createUpdateIdTypeSchema, values))
-      }
-    >
+    <Form of={form()} onSubmit={(output) => props.onSubmit(output)}>
       <Modal
-        open={props.open}
+        open
         title={
           props.idType
             ? `Editar ${props.idType.label}`
             : "Agregar tipo de identificación"
         }
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel={props.idType ? "Guardar" : "Crear"}
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="label">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["label"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Nombre"
               hint="Ej. DNI, Pasaporte, RUC"
@@ -93,22 +99,21 @@ export const CreateUpdateIdTypeModal: Component<Props> = (props) => {
           )}
         </Field>
 
-        <Field name="maxLen" type="number">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["maxLen"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value?.toString() ?? ""}
-              error={field.error}
+              {...field.props}
+              onInput={(event) => field.onInput(toNumber(event.currentTarget))}
+              value={field.input?.toString() ?? ""}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               type="number"
               step="1"
-              label={
-                getValue(form, "allowLetters")
-                  ? "Longitud máxima"
-                  : "Longitud exacta"
-              }
+              label={allowLetters() ? "Longitud máxima" : "Longitud exacta"}
               hint={
-                getValue(form, "allowLetters")
+                allowLetters()
                   ? `Entre ${MIN_LETTER_DOCUMENT_LEN} y 32; el documento puede tener desde ${MIN_LETTER_DOCUMENT_LEN} caracteres hasta este máximo`
                   : "Entre 1 y 32 dígitos; el documento debe tener exactamente esa cantidad"
               }
@@ -116,12 +121,14 @@ export const CreateUpdateIdTypeModal: Component<Props> = (props) => {
           )}
         </Field>
 
-        <Field name="allowLetters" type="boolean">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["allowLetters"]}>
+          {(field) => (
             <Switch
-              {...fieldProps}
-              checked={field.value}
-              error={field.error}
+              {...field.props}
+              checked={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label="Permite letras (no solo números)"
             />
           )}

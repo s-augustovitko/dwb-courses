@@ -1,4 +1,6 @@
-import { children, For, type JSX, type ParentComponent, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children, type ParentComponent, Show } from "solid-js";
+import { usePageTitle } from "~/utils";
 import { BackButton } from "./BackButton";
 
 type Props = {
@@ -9,8 +11,11 @@ type Props = {
 };
 
 export const AdminWrapper: ParentComponent<Props> = (props) => {
+  usePageTitle(() => props.title);
   const resolvedLeft = children(() => props.left);
   const resolvedRight = children(() => props.right);
+  const hasLeft = () => resolvedLeft.toArray().length > 0;
+  const hasRight = () => resolvedRight.toArray().length > 0;
 
   return (
     <div class="container is-widescreen">
@@ -22,19 +27,19 @@ export const AdminWrapper: ParentComponent<Props> = (props) => {
         <h1 class="title">{props.title}</h1>
       </div>
 
-      <div class="level">
-        <div class="level-left">
-          <For each={resolvedLeft.toArray()}>
-            {(item) => (item ? <div class="level-item">{item}</div> : null)}
-          </For>
+      {/* Columns, not a level: Bulma's mobile level centers its items; columns stack them left. */}
+      <Show when={hasLeft() || hasRight()}>
+        <div class="columns is-vcentered">
+          <Show when={hasLeft()}>
+            <div class="column is-narrow">{resolvedLeft()}</div>
+          </Show>
+          <Show when={hasRight()}>
+            <div class="column is-flex-tablet is-justify-content-flex-end">
+              {resolvedRight()}
+            </div>
+          </Show>
         </div>
-
-        <div class="level-right">
-          <For each={resolvedRight.toArray()}>
-            {(item) => (item ? <div class="level-item">{item}</div> : null)}
-          </For>
-        </div>
-      </div>
+      </Show>
 
       {props.children}
     </div>

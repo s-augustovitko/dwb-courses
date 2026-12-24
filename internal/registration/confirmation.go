@@ -2,102 +2,84 @@ package registration
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 
+	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
 	"dwb-courses/internal/qr"
 )
 
-type confirmationKind int
-
 const (
-	confirmationRegistered confirmationKind = iota
-	confirmationPaid
+	// ConfirmationRegistered confirms a submitted registration.
+	ConfirmationRegistered api.ConfirmationKind = "registered"
+	// ConfirmationPaid confirms an online payment.
+	ConfirmationPaid api.ConfirmationKind = "paid"
 )
 
-func (kind confirmationKind) failureMessage() string {
-	if kind == confirmationPaid {
-		return "could not send payment confirmation email"
-	}
-
-	return "could not send registration confirmation email"
+// ConfirmationDeps are the dependencies SendConfirmation uses.
+type ConfirmationDeps interface {
+	DB() *sql.DB
+	api.MailDeps
 }
 
-// emailRegistered emails the confirmation of a registration; token is empty for
-// registrations made by staff, which have no public page.
-func (s server) emailRegistered(
-	c fiber.Ctx,
-	sub database.Submission,
-	orderID uuid.UUID,
-	token string,
-) {
-	ctx, cancel := s.Cfg().MdCtx(c)
-	defer cancel()
-
-	logger := s.Logger(c).With().Str("order", orderID.String()).Logger()
-
-	s.emailConfirmation(
-		ctx, &logger, sub, orderID, token, confirmationRegistered,
-	)
-}
-
-// emailConfirmation sends the confirmation; a failure is only logged because
-// the registration or payment is already stored. The logger carries the order
-// id.
-func (s server) emailConfirmation(
+// SendConfirmation emails the order summary, QR code and public page link,
+// creating the page unless the order is cancelled (ErrOrderCancelled).
+func SendConfirmation(
 	ctx context.Context,
-	logger *zerolog.Logger,
-	sub database.Submission,
+	deps ConfirmationDeps,
 	orderID uuid.UUID,
-	token string,
-	kind confirmationKind,
-) {
-	link := registrantQRPageURL(s.Cfg(), token)
-
-	if err := s.sendConfirmation(ctx, sub, orderID, link, kind); err != nil {
-		logger.Error().Err(err).Msg(kind.failureMessage())
-	}
-}
-
-// sendConfirmation emails the registrant the order summary and the QR code;
-// link may be empty (no token).
-func (s server) sendConfirmation(
-	ctx context.Context,
-	sub database.Submission,
-	orderID uuid.UUID,
-	link string,
-	kind confirmationKind,
+	kind api.ConfirmationKind,
 ) error {
-	cart, err := loadCart(
+	q := database.New(deps.DB())
+
+	order, err := q.GetOrderById(ctx, orderID[:])
+	if err != nil {
+		return fmt.Errorf("load order: %w", err)
+	}
+
+	sub, err := loadSubmission(ctx, q, order)
+	if err != nil {
+		return err
+	}
+
+	token, err := IssueToken(
 		ctx,
-		database.New(s.DB()),
+		q,
+		deps.Cfg().Registration.TokenKey,
 		orderID[:],
 	)
 	if err != nil {
 		return err
 	}
 
-	image, err := qr.Render(staffRegistrationURL(s.Cfg(), orderID.String()))
+	cart, err := loadCart(
+		ctx, q, orderID[:], deps.Cfg().Registration.PaymentPendingWindow,
+	)
 	if err != nil {
 		return err
 	}
 
+	image, err := qr.Render(staffRegistrationURL(deps.Cfg(), orderID.String()))
+	if err != nil {
+		return fmt.Errorf("render qr: %w", err)
+	}
+
 	return sendRegistrationConfirmedEmail(
 		ctx,
-		s,
+		deps,
 		emailDataRegistrationConfirmation{
 			To:           sub.Email,
 			FirstName:    sub.FirstName,
-			Link:         link,
+			Link:         registrantQRPageURL(deps.Cfg(), token),
 			CurrencyCode: cart.CurrencyCode,
 			Lines:        summaryLines(cart),
 			TotalCents:   cart.TotalCents,
 			QRPNG:        image,
-			Paid:         kind == confirmationPaid,
-			Free: kind == confirmationRegistered &&
+			Paid:         kind == ConfirmationPaid,
+			Free: kind == ConfirmationRegistered &&
 				cart.Status == statusPaid,
 		},
 	)

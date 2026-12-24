@@ -3,28 +3,14 @@ package registration
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
 
-	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
 )
 
-// Order statuses; the SQL queries and the orders.status CHECK use the same
-// literals.
-const (
-	statusDraft             = "DRAFT"
-	statusPending           = "PENDING"
-	statusPartiallyPaid     = "PARTIALLY_PAID"
-	statusPaid              = "PAID"
-	statusPartiallyRefunded = "PARTIALLY_REFUNDED"
-	statusRefunded          = "REFUNDED"
-	statusCancelled         = "CANCELLED"
-)
-
-// deriveStatus maps the order totals to its status; CANCELLED and DRAFT are
-// handled by the callers. REFUNDED and PARTIALLY_REFUNDED are final for the
-// registrant: the public pay flow and the reminders skip them, staff can still
-// edit them.
+// deriveStatus maps the totals to a status (not CANCELLED or DRAFT). A refunded
+// order still owing is PARTIALLY_REFUNDED, which pay and reminders skip.
 func deriveStatus(
 	totalCents, paidCents int64,
 	hasPayments, hasRefunds bool,
@@ -45,43 +31,39 @@ func deriveStatus(
 	}
 }
 
-func requireDraft(status string, pendingAt sql.NullInt64) error {
-	if status != statusDraft || paymentPending(pendingAt) {
-		return api.Error(api.ErrorTypeConflict, nil)
+func (s server) requireDraft(status string, pendingAt sql.NullInt64) error {
+	if status != statusDraft || paymentPending(pendingAt, s.pendingWindow()) {
+		return ErrNotDraft
 	}
 
 	return nil
 }
 
-// Not cancelled, Not Draft and Not Payment Pending.
-func requireEditable(order database.GetOrderByIdRow) error {
+func (s server) requireEditable(order database.GetOrderByIdRow) error {
 	if order.Status == statusCancelled {
-		return api.Error(api.ErrorTypeConflict, nil)
+		return ErrNotEditable
 	}
 
-	return requireRefundable(order)
+	return s.requireRefundable(order)
 }
 
-func requireRefundable(order database.GetOrderByIdRow) error {
-	if order.Status == statusDraft || paymentPending(order.PaymentPendingAt) {
-		return api.Error(api.ErrorTypeConflict, nil)
+func (s server) requireRefundable(order database.GetOrderByIdRow) error {
+	if order.Status == statusDraft ||
+		paymentPending(order.PaymentPendingAt, s.pendingWindow()) {
+		return ErrNotEditable
 	}
 
 	return nil
 }
 
-// refreshStatus stores the status from the current items and payments
-// and returns the order.
-// Cancelled orders keep their status.
+// refreshStatus stores the status from the current items and payments;
+// cancelled orders keep theirs.
 func refreshStatus(
 	ctx context.Context, q *database.Queries, orderID []byte,
 ) (database.GetOrderByIdRow, error) {
 	order, err := q.GetOrderById(ctx, orderID)
 	if err != nil {
-		return database.GetOrderByIdRow{}, api.Error(
-			api.ErrorTypeFromSQL(err),
-			err,
-		)
+		return database.GetOrderByIdRow{}, fmt.Errorf("load order: %w", err)
 	}
 
 	if order.Status == statusCancelled {
@@ -90,10 +72,7 @@ func refreshStatus(
 
 	payments, err := q.ListPaymentsByOrder(ctx, orderID)
 	if err != nil {
-		return database.GetOrderByIdRow{}, api.Error(
-			api.ErrorTypeFromSQL(err),
-			err,
-		)
+		return database.GetOrderByIdRow{}, fmt.Errorf("list payments: %w", err)
 	}
 
 	hasRefunds := slices.ContainsFunc(
@@ -113,10 +92,7 @@ func refreshStatus(
 		database.SetOrderStatusParams{Status: status, ID: order.ID},
 	)
 	if err != nil {
-		return database.GetOrderByIdRow{}, api.Error(
-			api.ErrorTypeFromSQL(err),
-			err,
-		)
+		return database.GetOrderByIdRow{}, fmt.Errorf("store status: %w", err)
 	}
 
 	order.Status = status

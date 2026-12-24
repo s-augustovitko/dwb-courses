@@ -33,13 +33,16 @@ func (c *Client) Charge(
 ) (payments.ChargeResult, error) {
 	body, err := json.Marshal(newChargeBody(request))
 	if err != nil {
-		return payments.ChargeResult{}, err
+		return payments.ChargeResult{}, fmt.Errorf(
+			"culqi encode charge: %w",
+			err,
+		)
 	}
 
 	status, raw, err := c.doRequest(ctx, http.MethodPost, "/charges", body)
 	if err != nil {
 		return payments.ChargeResult{}, fmt.Errorf(
-			"%w: %w",
+			"%w: culqi create charge: %w",
 			payments.ErrOutcomeUnknown,
 			err,
 		)
@@ -95,7 +98,7 @@ func (c *Client) GetCharge(
 		nil,
 	)
 	if err != nil {
-		return payments.ChargeDetails{}, err
+		return payments.ChargeDetails{}, fmt.Errorf("culqi get charge: %w", err)
 	}
 
 	if status == http.StatusNotFound {
@@ -111,7 +114,10 @@ func (c *Client) GetCharge(
 
 	var charge chargeResponse
 	if err := json.Unmarshal(raw, &charge); err != nil {
-		return payments.ChargeDetails{}, err
+		return payments.ChargeDetails{}, fmt.Errorf(
+			"culqi decode charge: %w",
+			err,
+		)
 	}
 
 	orderID, _ := charge.Metadata[orderIDMetadataKey].(string)

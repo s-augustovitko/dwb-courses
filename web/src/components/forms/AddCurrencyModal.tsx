@@ -1,61 +1,109 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Errored, Loading, Show } from "solid-js";
 import * as v from "valibot";
-import {
-  Modal,
-  ModalFooter,
-  Select,
-  type SelectOption,
-} from "~/components/global";
+import { Modal, ModalFooter, Select } from "~/components/global";
+import { ModalPlaceholder } from "~/components/layout";
+import type { Currency, CurrencyRef } from "~/models";
+import { currencyCode, errorText } from "~/utils";
 
 type Props = {
   open: boolean;
-  currencyOptions: SelectOption[];
+  /** The active currencies the form does not have yet; may still be loading. */
+  currencies: Currency[];
 
   onClose: () => void;
-  onSubmit: (values: AddCurrencySchema) => void;
+  onSubmit: (currency: CurrencyRef) => void;
 };
 
+const TITLE = "Agregar moneda";
+
 const addCurrencySchema = v.object({
-  code: v.pipe(v.string(), v.regex(/^[A-Z]{3}$/, "Selecciona una moneda")),
+  code: currencyCode("Selecciona una moneda"),
 });
 
-export type AddCurrencySchema = v.InferOutput<typeof addCurrencySchema>;
+export const AddCurrencyModal: Component<Props> = (props) => (
+  <Show when={props.open}>
+    <AddCurrencyLoader {...props} />
+  </Show>
+);
 
-export const AddCurrencyModal: Component<Props> = (props) => {
-  const [form, { Form, Field }] = createForm<AddCurrencySchema>({
-    validate: valiForm(addCurrencySchema),
-    validateOn: "change",
-    initialValues: { code: "" },
-  });
+// Reads props.currencies under its own boundaries, so a failed load shows in the modal.
+const AddCurrencyLoader: Component<Props> = (props) => (
+  <Errored
+    fallback={(err) => (
+      <ModalPlaceholder
+        title={TITLE}
+        submitLabel="Agregar"
+        lines={1}
+        error={errorText(err())}
+        onClose={props.onClose}
+      />
+    )}
+  >
+    <Loading
+      fallback={
+        <ModalPlaceholder
+          title={TITLE}
+          submitLabel="Agregar"
+          lines={1}
+          onClose={props.onClose}
+        />
+      }
+    >
+      <Show when={props.currencies}>
+        {(loaded) => <AddCurrencyForm {...props} currencies={loaded()} />}
+      </Show>
+    </Loading>
+  </Errored>
+);
 
-  createEffect(() => {
-    if (props.open) {
-      reset(form, {
-        initialValues: { code: props.currencyOptions[0]?.value ?? "" },
-      });
-    }
-  });
+const AddCurrencyForm: Component<Props> = (props) => {
+  // Every opening starts from the first currency the form does not have yet.
+  const form = createMemo(() =>
+    createForm({
+      schema: addCurrencySchema,
+      initialInput: { code: props.currencies[0]?.code ?? "" },
+      validate: "change",
+    }),
+  );
+
+  function submit(output: v.InferOutput<typeof addCurrencySchema>) {
+    const match = props.currencies.find((c) => c.code === output.code);
+    props.onSubmit({
+      code: output.code,
+      displayName: match?.displayName ?? output.code,
+    });
+  }
 
   return (
-    <Form
-      onSubmit={(values) => props.onSubmit(v.parse(addCurrencySchema, values))}
-    >
+    <Form of={form()} onSubmit={submit}>
       <Modal
-        open={props.open}
-        title="Agregar moneda"
+        open
+        title={TITLE}
         onClose={props.onClose}
-        footer={<ModalFooter submitLabel="Agregar" onCancel={props.onClose} />}
+        loading={form().isSubmitting}
+        footer={
+          <ModalFooter
+            submitLabel="Agregar"
+            loading={form().isSubmitting}
+            onCancel={props.onClose}
+          />
+        }
       >
-        <Field name="code">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["code"]}>
+          {(field) => (
             <Select
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Moneda"
-              options={props.currencyOptions}
+              options={props.currencies.map((currency) => ({
+                value: currency.code,
+                label: currency.displayName,
+              }))}
             />
           )}
         </Field>

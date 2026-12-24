@@ -5,45 +5,56 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 
 	"dwb-courses/internal/database"
 )
 
 type withDB interface {
-	DBConn() *sql.DB
-	DB() database.DBTX
+	DB() *sql.DB
 }
 
-func deferTxRollback(tx *sql.Tx, logger *zerolog.Logger) {
+func deferTxRollback(tx *sql.Tx, logger *slog.Logger) {
 	err := tx.Rollback()
 	if err != nil && !errors.Is(err, sql.ErrTxDone) {
-		logger.Error().Err(err).Msg("could not rollback transaction")
+		logger.Error("could not rollback transaction", slog.Any("error", err))
 	}
 }
 
-// WithTx runs fn inside a database transaction, committing on success and
-// rolling back otherwise.
+// WithTx runs fn in a transaction, committed only when fn succeeds.
 func WithTx(
 	ctx context.Context,
 	s withDB,
-	logger *zerolog.Logger,
+	logger *slog.Logger,
 	fn func(q *database.Queries) error,
 ) error {
-	tx, err := s.DBConn().BeginTx(ctx, nil)
+	return WithSQLTx(ctx, s, logger, func(tx *sql.Tx) error {
+		return fn(database.New(tx))
+	})
+}
+
+// WithSQLTx is WithTx for writes that also queue a job: fn gets the
+// transaction itself, to insert the job in it.
+func WithSQLTx(
+	ctx context.Context,
+	s withDB,
+	logger *slog.Logger,
+	fn func(tx *sql.Tx) error,
+) error {
+	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
-		return Error(ErrorTypeUnexpected, err)
+		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer deferTxRollback(tx, logger)
 
-	if err := fn(database.New(tx)); err != nil {
+	if err := fn(tx); err != nil {
 		return err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return Error(ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("commit transaction: %w", err)
 	}
 
 	return nil
@@ -51,8 +62,13 @@ func WithTx(
 
 const centsPerUnit = 100
 
-// FormatCents formats cents as an amount.
+// FormatCents formats cents as an amount in a currency ("12.50 PEN").
 func FormatCents(cents int64, currencyCode string) string {
+	return FormatAmount(cents) + " " + currencyCode
+}
+
+// FormatAmount formats cents as an amount with two decimals ("-12.50").
+func FormatAmount(cents int64) string {
 	sign := ""
 	if cents < 0 {
 		sign = "-"
@@ -60,23 +76,25 @@ func FormatCents(cents int64, currencyCode string) string {
 	}
 
 	return fmt.Sprintf(
-		"%s%d.%02d %s",
+		"%s%d.%02d",
 		sign,
 		cents/centsPerUnit,
 		cents%centsPerUnit,
-		currencyCode,
 	)
 }
 
-// UUIDFromBytes reads a 16-byte database id. Ids are always UUIDs, so a
-// malformed one yields the empty (nil) UUID.
-func UUIDFromBytes(raw []byte) uuid.UUID {
-	id, _ := uuid.FromBytes(raw)
+// UUIDFromBytes reads a 16-byte database id.
+func UUIDFromBytes(raw []byte) (uuid.UUID, error) {
+	id, err := uuid.FromBytes(raw)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("parse uuid %x: %w", raw, err)
+	}
 
-	return id
+	return id, nil
 }
 
-// UUIDString renders a 16-byte database id as a UUID string, or "" if invalid.
+// UUIDString renders a 16-byte database id as a UUID string for responses
+// and logs, or "" if invalid.
 func UUIDString(raw []byte) string {
 	id, err := uuid.FromBytes(raw)
 	if err != nil {
@@ -87,14 +105,14 @@ func UUIDString(raw []byte) string {
 }
 
 // CheckAffectedRows turns an :execrows result into an error: the SQL error, or
-// NotFound when no row matched.
+// sql.ErrNoRows when no row matched.
 func CheckAffectedRows(rows int64, err error) error {
 	if err != nil {
-		return Error(ErrorTypeFromSQL(err), err)
+		return err
 	}
 
 	if rows == 0 {
-		return Error(ErrorTypeNotFound, nil)
+		return sql.ErrNoRows
 	}
 
 	return nil

@@ -1,16 +1,8 @@
 .PHONY: all
 all: tools deps lint migrate_up run
 
-# Tools
 DOCKER=podman
 
-# Migrations
-MIGRATION_DIR=$(CURDIR)/infra/migrations
-MIGRATION_QUERIES=$(CURDIR)/infra/queries
-DB_DRIVER=sqlite3
-DB_STRING="file:${DB_FILE}?_journal=WAL&_synchronous=NORMAL&_busy_timeout=5000&_txlock=immediate&_foreign_keys=true&_vacuum=incremental"
-
-# Compose / Local Dev
 COMPOSE=$(CURDIR)/local/compose.yaml
 DB_FILE_PATH=$(CURDIR)/local/db_data
 DB_FILE=${DB_FILE_PATH}/main.db
@@ -20,7 +12,7 @@ include deploy.mk
 .PHONY: tools
 tools: ## Install development and migration tools
 	@mise install
-	@uv tool install ansible-core --with passlib --with bcrypt
+	@uv tool install ansible-core==2.22.1 --with passlib==1.9.6 --with bcrypt==5.1.0
 
 .PHONY: deps
 deps: ## Downloads dependencies and generates db files with sqlc
@@ -32,26 +24,43 @@ deps: ## Downloads dependencies and generates db files with sqlc
 run: ## Runs the project's services or specific $SERVICE
 	@${DOCKER} compose -f ${COMPOSE} up --build -d  $(SERVICE)
 
+.PHONY: fix
+fix: ## Regenerates the sqlc code and formats the Go and web code
+	@sqlc generate
+	@golangci-lint fmt
+	@cd web && bun run fix
+
+.PHONY: check
+check: lint build test ## Runs exactly what CI runs: lint, build and tests
+
 .PHONY: lint
-lint: ## Runs go vet, golangci-lint and biome (web) across the project
+lint: ## Runs the linters and checks without changing files
 	@sqlc vet
 	@go vet ./...
 	@golangci-lint run
-	@golangci-lint fmt
+	@golangci-lint fmt --diff
 	@cd web && bun run lint
+	@infra/scripts/check-version.sh
+	@infra/scripts/check-resources.sh
+
+.PHONY: build
+build: ## Builds the API and the web app
+	@CGO_ENABLED=1 go build ./...
+	@cd web && bun run build
+
+.PHONY: test
+test: ## Runs the Go tests with the race detector and the web tests
+	@CGO_ENABLED=1 go test -race ./...
+	@cd web && bun run test
 
 .PHONY: migrate_up
-migrate_up: ## Run all available up migrations
+migrate_up: ## Applies the River and app migrations to the local database
 	@mkdir -p ${DB_FILE_PATH}
-	@goose -dir ${MIGRATION_DIR} ${DB_DRIVER} ${DB_STRING} up
-
-.PHONY: migrate_down
-migrate_down: ##Roll back the most recent migration
-	@goose -dir $(MIGRATION_DIR) ${DB_DRIVER} ${DB_STRING} down
+	@CGO_ENABLED=1 go run -ldflags "-X main.version=$(shell cat VERSION)" ./cmd -migrate ${DB_FILE}
 
 .PHONY: clean
 clean: ## Stops the current $COMPOSE services
-	@echo "Stopping and pruning docker resources (no images)"
+	@echo "Stopping and removing this project's containers and networks"
 	@${DOCKER} compose -f ${COMPOSE} down
 
 .PHONY: clean_all

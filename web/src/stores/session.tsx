@@ -1,8 +1,10 @@
 import {
+  action,
   createContext,
-  createResource,
-  onCleanup,
+  createSignal,
+  onSettled,
   type ParentProps,
+  refresh,
   useContext,
 } from "solid-js";
 import {
@@ -10,7 +12,7 @@ import {
   Method,
   request,
   runAction,
-  setUnauthorizedHandler,
+  UNAUTHORIZED_EVENT,
 } from "~/utils";
 import { useNotifications } from "./notification";
 
@@ -33,44 +35,49 @@ async function checkSession(): Promise<ValidateResponse | null> {
 function createSessionStore() {
   const notifications = useNotifications();
 
-  const [session, { refetch }] = createResource(checkSession);
+  // auth/validate itself answers 401 when logged out: a 401 met while it runs is no expiry.
+  let checking = false;
+  const [session, setSession] = createSignal(
+    async () => {
+      checking = true;
+      try {
+        return await checkSession();
+      } finally {
+        checking = false;
+      }
+    },
+    { name: "session" },
+  );
 
-  // A 401 means the session expired: re-validate so the login form shows. Not
-  // while a check runs, since auth/validate itself answers 401 when logged out.
-  setUnauthorizedHandler(() => {
-    if (session.state === "ready" && session()) refetch();
+  // Only the first check suspends the page; a refresh keeps it on screen.
+  const refetch = () => {
+    refresh(session);
+  };
+
+  // A 401 means the session expired: check again so the login form shows.
+  onSettled(() => {
+    const onUnauthorized = () => {
+      if (!checking) refetch();
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   });
-  onCleanup(() => setUnauthorizedHandler(undefined));
 
-  // Getters read `latest`: only the first check suspends the page, refetches don't.
   const hasPermission = (permission: Permission) =>
-    session.latest?.permissions.includes(permission) ?? false;
+    session()?.permissions.includes(permission) ?? false;
+
+  const logOut = action(function* () {
+    yield request<null>("auth/logout", Method.DELETE);
+    setSession(null);
+  });
 
   return {
-    isLoggedIn(): boolean {
-      return Boolean(session.latest);
-    },
-    userId(): string | undefined {
-      return session.latest?.id;
-    },
-    canWrite(): boolean {
-      return hasPermission("WRITE");
-    },
-    canAdmin(): boolean {
-      return hasPermission("ADMIN");
-    },
-    async logOut() {
-      // An already expired session is a successful logout.
-      await runAction({
-        action: () =>
-          request<null>("auth/logout", Method.DELETE).catch((err) => {
-            if (!isApiError(err, "UNAUTHORIZED")) throw err;
-            return null;
-          }),
-        notify: notifications,
-        onSuccess: () => refetch(),
-      });
-    },
+    isLoggedIn: (): boolean => Boolean(session()),
+    userId: (): string | undefined => session()?.id,
+    canWrite: (): boolean => hasPermission("WRITE"),
+    canAdmin: (): boolean => hasPermission("ADMIN"),
+    logOut: (onSuccess: () => void) =>
+      runAction({ action: logOut, notify: notifications, onSuccess }),
     refetch,
   };
 }
@@ -82,19 +89,9 @@ const SessionContext = createContext<SessionStore>();
 export function SessionProvider(props: ParentProps) {
   const store = createSessionStore();
 
-  return (
-    <SessionContext.Provider value={store}>
-      {props.children}
-    </SessionContext.Provider>
-  );
+  return <SessionContext value={store}>{props.children}</SessionContext>;
 }
 
 export function useSession(): SessionStore {
-  const ctx = useContext(SessionContext);
-
-  if (!ctx) {
-    throw new Error("useSession must be used within a SessionProvider");
-  }
-
-  return ctx;
+  return useContext(SessionContext);
 }

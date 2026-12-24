@@ -20,7 +20,7 @@ export const MoneyInput: Component<Props> = (props) => (
         input.value = clean;
         input.setSelectionRange(Math.max(caret, 0), Math.max(caret, 0));
       }
-      if (typeof props.onInput === "function") props.onInput(event);
+      props.onInput?.(event);
     }}
   />
 );

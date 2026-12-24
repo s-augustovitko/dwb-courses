@@ -9,6 +9,7 @@ cors:
     - https://app.caminodeldiamante.pe
 
 email:
+  provider: "zoho"
   from: "registro@caminodeldiamante.pe"
   name: "[DWB] Camino del Diamante Perú"
   reply: "contacto@caminodeldiamante.pe"
@@ -24,6 +25,3 @@ templates:
 default_user:
   name: "Salvador Augusto"
   email: "s.augustovitko@pm.me"
-
-zoho:
-  base_url: "https://cpaas.zoho.com/v1.1"

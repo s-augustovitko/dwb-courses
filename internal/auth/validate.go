@@ -15,7 +15,7 @@ type validateResponse struct {
 func (s server) Validate(c fiber.Ctx) error {
 	user, ok := GetSessionLocals(c)
 	if !ok {
-		return api.Error(api.ErrorTypeUnauthorized, nil)
+		return api.Error(api.ErrorTypeUnauthorized, ErrUnauthorized)
 	}
 
 	return api.Success(c, validateResponse{

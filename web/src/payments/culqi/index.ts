@@ -1,5 +1,4 @@
 import type { PaymentConfig } from "~/models";
-import { CHECKOUT_URL } from "~/utils";
 import { loadScript } from "../scripts";
 import { PaymentError, type PaymentProvider } from "../types";
 import { openCheckout } from "./checkout";
@@ -24,7 +23,7 @@ export function createCulqiProvider(config: PaymentConfig): PaymentProvider {
       if (!config.publicKey) throw new PaymentError(NOT_LOADED);
 
       const [, deviceId] = await rejectOnAbort(
-        Promise.all([loadScript(CHECKOUT_URL), loadThreeDS(config.publicKey)]),
+        Promise.all([loadScript(config.checkoutUrl), loadThreeDS(config)]),
         signal,
       );
       return deviceId;

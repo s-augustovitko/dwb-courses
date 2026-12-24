@@ -1,119 +1,136 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect, createResource, Show } from "solid-js";
-import * as v from "valibot";
+import { createForm, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Errored, Loading, Show } from "solid-js";
 import { Modal, ModalFooter } from "~/components/global";
-import { LinesSkeleton } from "~/components/layout";
+import { ModalPlaceholder } from "~/components/layout";
 import {
   buildPersonPayload,
   DEFAULT_DIAL_CODE,
+  fetchCountries,
   PersonFields,
-  type PersonValues,
   personSchema,
 } from "~/components/registration";
-import type { PublicCountry, PublicForm } from "~/models";
-import { dateToDateInput, loadedValue, Method, request } from "~/utils";
-import { useStaffAction } from "./staffAction";
+import type { FormFields, PublicCountry, StaffRegistration } from "~/models";
+import { dateToDateInput, errorText, Method } from "~/utils";
 import { fetchStaffForm } from "./staffForm";
-import type { ActionProps } from "./types";
+import { type ActionProps, sameRegistration } from "./types";
 
-export const EditPersonModal: Component<ActionProps> = (props) => {
-  const send = useStaffAction(props);
+const TITLE = "Editar datos";
 
-  const [staffForm] = createResource(
-    () => (props.open ? props.reg.formId : null),
-    (id) => fetchStaffForm(id).catch(() => null),
-  );
-  const [countries] = createResource(
-    () => props.open || null,
-    () =>
-      request<PublicCountry[]>("public/country", Method.GET).catch(() => []),
-  );
+const personInput = (reg: StaffRegistration) => ({
+  idTypeId: reg.idTypeId,
+  documentNumber: reg.documentNumber,
+  firstName: reg.firstName,
+  lastName: reg.lastName,
+  countryCode: reg.countryCode,
+  phoneNumber: reg.phoneNumber,
+  email: reg.email,
+  arrivalDate: dateToDateInput(reg.arrivalDate),
+  departureDate: dateToDateInput(reg.departureDate),
+  insuranceProvider: reg.insuranceProvider,
+  insurancePolicyNumber: reg.insurancePolicyNumber,
+  emergencyContactName: reg.emergencyContactName,
+  emergencyContactPhone: reg.emergencyContactPhone,
+  emergencyContactCountryCode:
+    reg.emergencyContactCountryCode || DEFAULT_DIAL_CODE,
+  emergencyContactEmail: reg.emergencyContactEmail,
+});
 
-  const loadedForm = () => loadedValue(staffForm);
-  const schema = (current: PublicForm) =>
-    personSchema(current, {
-      arrivalDate: dateToDateInput(props.reg.arrivalDate),
-      departureDate: dateToDateInput(props.reg.departureDate),
-    });
+export const EditPersonModal: Component<ActionProps> = (props) => (
+  <Show when={props.open}>
+    <EditPersonLoader {...props} />
+  </Show>
+);
 
-  const [form, { Form }] = createForm<PersonValues>({
-    validate: (values) => {
-      const current = loadedForm();
-      return current ? valiForm<PersonValues>(schema(current))(values) : {};
-    },
-    validateOn: "change",
-  });
-
-  // The fields mount once the form loads, and reset only fills mounted fields.
-  createEffect(() => {
-    if (!props.open || !loadedForm()) return;
-    const reg = props.reg;
-    reset(form, {
-      initialValues: {
-        idTypeId: reg.idTypeId,
-        documentNumber: reg.documentNumber,
-        firstName: reg.firstName,
-        lastName: reg.lastName,
-        countryCode: reg.countryCode,
-        phoneNumber: reg.phoneNumber,
-        email: reg.email,
-        arrivalDate: dateToDateInput(reg.arrivalDate),
-        departureDate: dateToDateInput(reg.departureDate),
-        insuranceProvider: reg.insuranceProvider,
-        insurancePolicyNumber: reg.insurancePolicyNumber,
-        emergencyContactName: reg.emergencyContactName,
-        emergencyContactPhone: reg.emergencyContactPhone,
-        emergencyContactCountryCode:
-          reg.emergencyContactCountryCode || DEFAULT_DIAL_CODE,
-        emergencyContactEmail: reg.emergencyContactEmail,
-      },
-    });
-  });
-
-  async function submit(values: PersonValues) {
-    const current = loadedForm();
-    if (!current) return;
-
-    const person = v.parse(schema(current), values);
-    await send("", Method.PATCH, buildPersonPayload(person));
-  }
+const EditPersonLoader: Component<ActionProps> = (props) => {
+  const staffForm = createMemo(() => fetchStaffForm(props.reg.formId));
+  const countries = createMemo(() => fetchCountries());
 
   return (
-    <Form onSubmit={submit}>
+    <Errored
+      fallback={(err) => (
+        <ModalPlaceholder
+          title={TITLE}
+          submitLabel="Guardar"
+          lines={6}
+          error={errorText(err())}
+          onClose={props.onClose}
+        />
+      )}
+    >
+      <Loading
+        fallback={
+          <ModalPlaceholder
+            title={TITLE}
+            submitLabel="Guardar"
+            lines={6}
+            onClose={props.onClose}
+          />
+        }
+      >
+        <Show when={staffForm()}>
+          {(loaded) => (
+            <PersonForm
+              {...props}
+              staffForm={loaded()}
+              countries={countries()}
+            />
+          )}
+        </Show>
+      </Loading>
+    </Errored>
+  );
+};
+
+type FormProps = ActionProps & {
+  staffForm: FormFields;
+  countries: PublicCountry[];
+};
+
+const PersonForm: Component<FormProps> = (props) => {
+  // Built for the registration as it is when the modal opens. Its saved travel dates stay
+  // valid even outside the window.
+  const reg = createMemo(() => props.reg, { equals: sameRegistration });
+  const form = createMemo(() =>
+    createForm({
+      schema: personSchema(props.staffForm, {
+        arrivalDate: dateToDateInput(reg().arrivalDate),
+        departureDate: dateToDateInput(reg().departureDate),
+      }),
+      initialInput: personInput(reg()),
+      validate: "change",
+    }),
+  );
+
+  return (
+    <Form
+      of={form()}
+      onSubmit={(person) =>
+        props.onSave(
+          "",
+          Method.PATCH,
+          buildPersonPayload(person, props.staffForm),
+        )
+      }
+    >
       <Modal
-        open={props.open}
-        title="Editar datos"
+        open
+        title={TITLE}
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel="Guardar"
-            loading={form.submitting}
-            disabled={!loadedForm()}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Show
-          when={loadedForm()}
-          fallback={
-            <Show
-              when={!staffForm.loading}
-              fallback={<LinesSkeleton lines={6} />}
-            >
-              <p>No se pudo cargar el formulario. Inténtalo de nuevo.</p>
-            </Show>
-          }
-        >
-          {(current) => (
-            <PersonFields
-              of={form}
-              form={current()}
-              countries={loadedValue(countries) ?? []}
-              allowStoredDates
-            />
-          )}
-        </Show>
+        <PersonFields
+          of={form()}
+          form={props.staffForm}
+          countries={props.countries}
+          allowStoredDates
+        />
       </Modal>
     </Form>
   );

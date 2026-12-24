@@ -1,6 +1,7 @@
 package user
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -35,7 +36,7 @@ func (s server) List(c fiber.Ctx) error {
 
 	users, err := database.New(s.DB()).ListUsers(ctx)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list users: %w", err)
 	}
 
 	out := make([]listResponse, 0, len(users))

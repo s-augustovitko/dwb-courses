@@ -41,9 +41,10 @@ export const DatedItemTable: Component<Props> = (props) => (
         <SortableRows
           items={props.items}
           getId={(item) => item.id}
+          getName={(item) => item.name}
           canSort={props.canWrite && props.isActive}
           colSpan={props.canWrite ? 4 : 3}
-          emptyText={`No hay ${props.config.plural} configuradas`}
+          emptyText={`No hay ${props.config.plural} ${props.isActive ? "habilitadas" : "deshabilitadas"}`}
           onReorder={props.onReorder}
         >
           {(item) => (

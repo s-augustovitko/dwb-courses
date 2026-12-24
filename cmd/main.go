@@ -2,273 +2,259 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"flag"
+	"log/slog"
 	"os"
-	"os/signal"
-	"sync"
-	"syscall"
 	"time"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/storage/ristretto/v2"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 
 	"dwb-courses/internal/api"
 	"dwb-courses/internal/auth"
 	"dwb-courses/internal/config"
 	"dwb-courses/internal/countries"
-	"dwb-courses/internal/database"
 	"dwb-courses/internal/jobs"
-	"dwb-courses/internal/mail"
-	"dwb-courses/internal/mail/zoho"
-	"dwb-courses/internal/validate"
+	"dwb-courses/internal/migrate"
 )
 
 const (
-	// Ristretto cache sizing; see the MaxCost note above.
-	cacheNumCounters = 5e5
-	cacheMaxCostByte = 50 << 20
-	cacheBufferItems = 64
+	// Ristretto sizing for sessions, rate limits and dashboards. Every entry
+	// counts as a session's upper size, so MaxCost only approximates the
+	// memory.
+	cacheNumCounters   = 5e5
+	cacheEntryCostByte = 512
+	cacheBufferItems   = 64
+)
 
-	bodyLimitBytes = 4 << 20
+// bootstrapServiceName names the service in the logs written before the
+// config loads.
+const bootstrapServiceName = "dwb-courses"
+
+// version is set at build time from the VERSION file (-ldflags -X).
+var version string
+
+var errMissingVersion = errors.New(
+	`no version: build with -ldflags "-X main.version=$(cat VERSION)"`,
 )
 
 func main() {
+	var configPath, migratePath string
+	flag.StringVar(&configPath, "config", "", "config file path")
+	flag.StringVar(
+		&migratePath,
+		"migrate",
+		"",
+		"apply the migrations to this SQLite file and exit",
+	)
+	flag.Parse()
+
+	// Until the config loads, and in -migrate, which reads none, the service
+	// group has no env.
+	logger := newLogger(bootstrapServiceName, "")
+
+	if err := requireVersion(version); err != nil {
+		logger.Error("could not start", slog.Any("error", err))
+		os.Exit(1)
+	}
+
+	run := func() error { return serveApp(configPath, logger) }
+	if migratePath != "" {
+		run = func() error { return runMigrations(migratePath, logger) }
+	}
+
 	if err := run(); err != nil {
 		os.Exit(1)
 	}
 }
 
-// run wires up dependencies and serves until shutdown; all defers below run
-// before it returns, unlike log.Fatal which would skip them via os.Exit.
-func run() error {
-	time.Local = time.UTC //nolint:gosmopolitan // forces UTC on purpose
-
-	var configPath string
-	flag.StringVar(&configPath, "config", "", "config file path")
-	flag.Parse()
-
-	cfg, err := config.Load(configPath)
-	if err != nil {
-		log.Error().Err(err).Msg("could not parse config")
-
-		return err
+// requireVersion stops a binary built without its version from starting.
+func requireVersion(v string) error {
+	if v == "" {
+		return errMissingVersion
 	}
-
-	setupLogger(cfg)
-	auth.SetMaxConcurrentHashes(cfg.Auth.MaxConcurrentHashes)
-
-	db, err := config.InitDB(cfg)
-	if err != nil {
-		log.Error().Err(err).Msg("could not init db")
-
-		return err
-	}
-	defer logDeferredError(db.Close, "db shutdown error")
-
-	mailer := config.NewMailer(cfg, newEmailSender(cfg))
-
-	catalog, err := countries.Load()
-	if err != nil {
-		log.Error().Err(err).Msg("could not load countries")
-
-		return err
-	}
-
-	storage := newStorage()
-	defer logDeferredError(storage.Close, "storage shutdown error")
-
-	srv := server{
-		db:      db,
-		storage: storage,
-		cfg:     cfg,
-		mailer:  mailer,
-	}
-
-	if err := createInitialAdminOrLog(srv); err != nil {
-		return err
-	}
-
-	app := newApp(cfg, srv, storage, catalog)
-
-	shutdown := func() error { return app.ShutdownWithTimeout(cfg.Timeout.Lg) }
-	defer logDeferredError(shutdown, "server shutdown error")
-
-	defer startWorkers(srv)()
-
-	return serve(app, cfg)
-}
-
-// startWorkers runs the background jobs and returns a function that stops them
-// and waits for exit.
-func startWorkers(srv server) func() {
-	ctx, cancel := context.WithCancel(context.Background())
-
-	var workers sync.WaitGroup
-
-	workers.Go(func() { jobs.RunRegistrations(ctx, srv) })
-
-	return func() {
-		cancel()
-		workers.Wait()
-	}
-}
-
-func newEmailSender(cfg *config.Config) mail.Sender {
-	return zoho.New(cfg.Zoho.BaseURL, cfg.Zoho.APIKey)
-}
-
-func newStorage() *ristretto.Storage {
-	return ristretto.New(ristretto.Config{
-		NumCounters:      cacheNumCounters,
-		MaxCost:          cacheMaxCostByte,
-		BufferItems:      cacheBufferItems,
-		DefaultCost:      0,
-		SkipWaitForWrite: false,
-	})
-}
-
-func setupLogger(cfg *config.Config) {
-	log.Logger = zerolog.New(os.Stdout).With().Dict(
-		"service",
-		zerolog.Dict().
-			Str("name", cfg.Service.Name).
-			Str("env", cfg.Service.Env),
-	).Timestamp().Logger()
-
-	zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
-
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
-}
-
-// newApp builds the Fiber app, wires middlewares, and registers routes.
-func newApp(
-	cfg *config.Config,
-	srv server,
-	storage fiber.Storage,
-	catalog *countries.Catalog,
-) *fiber.App {
-	//exhaustruct:ignore
-	app := fiber.New(fiber.Config{
-		// Base setup
-		AppName:        cfg.Service.Name,
-		RequestMethods: cfg.Cors.Methods,
-
-		ReadTimeout:  cfg.Timeout.Md,
-		WriteTimeout: cfg.Timeout.Lg,
-		BodyLimit:    bodyLimitBytes,
-
-		Concurrency: cfg.Service.Concurrency,
-
-		StructValidator: validate.StructValidator{Validator: validator.New()},
-
-		// Error handling
-		ErrorHandler: api.ErrorHandler,
-
-		// Proxy and IP
-		ProxyHeader: fiber.HeaderXForwardedFor,
-		TrustProxy:  true,
-		TrustProxyConfig: fiber.TrustProxyConfig{
-			Private:    true,
-			Proxies:    []string{},
-			LinkLocal:  false,
-			Loopback:   false,
-			UnixSocket: false,
-		},
-		EnableIPValidation: true,
-	})
-
-	setupMiddlewares(app, cfg, storage)
-
-	group := app.Group("/api/v1")
-	registerRoutes(group, srv, catalog)
-
-	app.Use(func(_ fiber.Ctx) error {
-		return api.Error(api.ErrorTypeNotFound, nil)
-	})
-
-	return app
-}
-
-// serve runs the Fiber app and blocks until shutdown or a listen failure.
-func serve(app *fiber.App, cfg *config.Config) error {
-	errChan := make(chan error, 1)
-
-	go func() {
-		log.Info().Msg("starting server...")
-
-		err := app.Listen(cfg.Service.Host + ":" + cfg.Service.Port)
-		if err != nil {
-			errChan <- err
-		}
-	}()
-
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		syscall.SIGINT,
-		syscall.SIGTERM,
-	)
-	defer stop()
-
-	var err error
-
-	select {
-	case <-ctx.Done():
-		log.Info().Msg("interrupting server...")
-	case err = <-errChan:
-		log.Error().Err(err).Msg("server listen error")
-	}
-
-	log.Info().Msg("shutting down server...")
-
-	return err
-}
-
-// createInitialAdminOrLog creates the first admin user if none exists yet.
-func createInitialAdminOrLog(srv server) error {
-	err := createInitialAdminIfNone(srv)
-	if err != nil {
-		log.Error().Err(err).
-			Dict("error", api.ErrorLoggerDict(err)).
-			Msg("could not create initial user")
-	}
-
-	return err
-}
-
-func createInitialAdminIfNone(s api.Server) error {
-	ctx, cancel := s.Cfg().MdCtx(context.Background())
-	defer cancel()
-
-	adminCount, err := database.New(s.DB()).
-		CountUsersByRole(ctx, string(auth.RoleAdmin))
-	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	if adminCount > 0 {
-		return nil
-	}
-
-	_, err = auth.CreateUser(s, auth.CreateUserRequest{
-		Name:  s.Cfg().DefaultUser.Name,
-		Email: s.Cfg().DefaultUser.Email,
-		Role:  auth.RoleAdmin,
-	}, &log.Logger)
-	if err != nil {
-		return err
-	}
-
-	log.Info().Msg("successfully created first admin user")
 
 	return nil
 }
 
-func logDeferredError(fnErr func() error, msg string) {
-	err := fnErr()
+// serveApp returns its error instead of exiting, so every defer below runs.
+func serveApp(configPath string, bootLogger *slog.Logger) error {
+	time.Local = time.UTC //nolint:gosmopolitan // forces UTC on purpose
+
+	cfg, err := config.Load(configPath)
 	if err != nil {
-		log.Error().Err(err).Msg(msg)
+		bootLogger.Error("could not parse config", slog.Any("error", err))
+
+		return err
+	}
+
+	logger := newLogger(cfg.Service.Name, cfg.Service.Env)
+
+	db, err := config.InitDB(cfg)
+	if err != nil {
+		logger.Error("could not init db", slog.Any("error", err))
+
+		return err
+	}
+	defer logDeferredError(logger, db.Close, "db shutdown error")
+
+	storage := newStorage(cfg)
+	defer logDeferredError(logger, storage.Close, "storage shutdown error")
+
+	srv, err := newServer(cfg, db, storage, logger)
+	if err != nil {
+		return err
+	}
+
+	jobsClient, err := startJobs(srv)
+	if err != nil {
+		return err
+	}
+	// Runs after the server shut down and before the database closes.
+	defer logDeferredError(
+		logger,
+		func() error { return stopJobs(cfg, jobsClient) },
+		"jobs shutdown error",
+	)
+
+	srv.jobs = jobsClient
+
+	app := newApp(srv)
+
+	shutdown := func() error { return app.ShutdownWithTimeout(cfg.Timeout.Lg) }
+	defer logDeferredError(logger, shutdown, "server shutdown error")
+
+	return serve(app, srv)
+}
+
+// newServer builds the route dependencies and creates the first admin if none
+// exists yet; the jobs come later, from the server itself.
+func newServer(
+	cfg *config.Config,
+	db *sql.DB,
+	storage fiber.Storage,
+	logger *slog.Logger,
+) (server, error) {
+	srv := server{
+		db:      db,
+		storage: storage,
+		cfg:     cfg,
+		mailer:  nil,
+		locks:   api.NewKeyedLock(),
+		logger:  logger,
+		catalog: nil,
+		gateway: newGateway(cfg),
+		hasher:  nil,
+		jobs:    nil,
+	}
+
+	var err error
+
+	if srv.mailer, err = newMailer(cfg); err != nil {
+		logger.Error(
+			"could not create the email sender",
+			slog.Any("error", err),
+		)
+
+		return srv, err
+	}
+
+	if srv.catalog, err = countries.Load(); err != nil {
+		logger.Error("could not load countries", slog.Any("error", err))
+
+		return srv, err
+	}
+
+	if srv.hasher, err = auth.NewHasher(
+		cfg.Auth.MaxConcurrentHashes,
+	); err != nil {
+		logger.Error(
+			"could not create the password hasher",
+			slog.Any("error", err),
+		)
+
+		return srv, err
+	}
+
+	if err := auth.CreateInitialAdmin(srv, logger); err != nil {
+		logger.Error("could not create initial user", slog.Any("error", err))
+
+		return srv, err
+	}
+
+	return srv, nil
+}
+
+func startJobs(srv server) (*jobs.Client, error) {
+	jobsClient, err := jobs.New(srv)
+	if err != nil {
+		srv.logger.Error(
+			"could not create the jobs client",
+			slog.Any("error", err),
+		)
+
+		return nil, err
+	}
+
+	if err := jobsClient.Start(context.Background()); err != nil {
+		srv.logger.Error(
+			"could not start the jobs client",
+			slog.Any("error", err),
+		)
+
+		return nil, err
+	}
+
+	return jobsClient, nil
+}
+
+func stopJobs(cfg *config.Config, jobsClient *jobs.Client) error {
+	ctx, cancel := cfg.LgCtx(context.Background())
+	defer cancel()
+
+	return jobsClient.Stop(ctx)
+}
+
+// runMigrations applies the migrations to the SQLite file at path; it needs no
+// config, so the migrate container gets no secrets.
+func runMigrations(path string, logger *slog.Logger) error {
+	applied, err := migrate.Up(context.Background(), path)
+	if err != nil {
+		logger.Error("could not apply the migrations", slog.Any("error", err))
+
+		return err
+	}
+
+	logger.Info("database migrated", slog.Any("applied", applied))
+
+	return nil
+}
+
+// newLogger writes JSON lines to stdout, each with the service group. River
+// logs its warnings and errors through it too.
+func newLogger(name, env string) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(slog.Group(
+		"service",
+		slog.String("name", name),
+		slog.String("env", env),
+		slog.String("version", version),
+	))
+}
+
+func newStorage(cfg *config.Config) *ristretto.Storage {
+	return ristretto.New(ristretto.Config{
+		NumCounters:      cacheNumCounters,
+		MaxCost:          cfg.Service.CacheMaxBytes,
+		BufferItems:      cacheBufferItems,
+		DefaultCost:      cacheEntryCostByte,
+		SkipWaitForWrite: false,
+	})
+}
+
+func logDeferredError(logger *slog.Logger, fnErr func() error, msg string) {
+	if err := fnErr(); err != nil {
+		logger.Error(msg, slog.Any("error", err))
 	}
 }

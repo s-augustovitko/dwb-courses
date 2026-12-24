@@ -1,40 +1,40 @@
-import { type Component, For, type JSX, splitProps } from "solid-js";
+import { type Component, For, omit, Show } from "solid-js";
+import {
+  type FieldElementProps,
+  type FieldErrorProps,
+  fieldAria,
+  fieldId,
+  shownError,
+} from "./fieldError";
 import type { SelectOption } from "./Select";
 
-type Props = {
-  options: SelectOption[];
-  label?: string;
-  hint?: string;
-  error?: string;
-  required?: boolean;
-  value?: string;
-  disabled?: boolean;
-  name: string;
-  ref?: (element: HTMLInputElement) => void;
-  onInput?: JSX.EventHandler<HTMLInputElement, InputEvent>;
-  onChange?: JSX.EventHandler<HTMLInputElement, Event>;
-  onBlur?: JSX.EventHandler<HTMLInputElement, FocusEvent>;
-};
+type Props = FieldElementProps<HTMLInputElement> &
+  FieldErrorProps & {
+    options: SelectOption[];
+    label?: string;
+    hint?: string;
+    required?: boolean;
+    value?: string;
+    disabled?: boolean;
+  };
 
 export const RadioGroup: Component<Props> = (props) => {
-  const [, inputProps] = splitProps(props, [
+  const inputProps = omit(
+    props,
     "options",
     "label",
     "hint",
     "error",
+    "edited",
+    "submitted",
     "value",
     "required",
-  ]);
+  );
+  const error = () => shownError(props);
+  const id = () => fieldId(props.name);
 
   return (
-    <fieldset
-      class="field"
-      aria-invalid={Boolean(props.error)}
-      aria-errormessage={props.error ? `${props.name}-error` : undefined}
-      aria-describedby={
-        props.hint && !props.error ? `${props.name}-hint` : undefined
-      }
-    >
+    <fieldset class="field" {...fieldAria(id(), error(), props.hint)}>
       <legend class="label">
         {props.label} {props.required ? <span>*</span> : ""}
       </legend>
@@ -55,16 +55,16 @@ export const RadioGroup: Component<Props> = (props) => {
         </For>
       </div>
 
-      {props.error && (
-        <small class="help is-danger" id={`${props.name}-error`}>
-          {props.error}
+      <Show when={error()}>
+        <small class="help is-danger" id={`${id()}-error`}>
+          {error()}
         </small>
-      )}
-      {props.hint && !props.error && (
-        <small class="help" id={`${props.name}-hint`}>
+      </Show>
+      <Show when={props.hint && !error()}>
+        <small class="help" id={`${id()}-hint`}>
           {props.hint}
         </small>
-      )}
+      </Show>
     </fieldset>
   );
 };

@@ -1,5 +1,4 @@
-import { useSearchParams } from "@solidjs/router";
-import { type Component, createResource, Show } from "solid-js";
+import { type Component, createDeferred, createMemo, Show } from "solid-js";
 import {
   DIETARY_SERIES,
   EarningsBoxes,
@@ -20,35 +19,37 @@ import {
   Method,
   request,
   toggleValue,
+  useSearch,
 } from "~/utils";
 
-type Filters = { formIds?: string };
-
-const fetchDashboard = (formIds: string) =>
-  request<Dashboard>("dashboard", Method.GET, formIds ? { formIds } : {});
+const fetchDashboard = (formIds: string[]) =>
+  request<Dashboard>("dashboard", Method.GET, { query: { formIds } });
 
 const AdminHomeView: Component = () => {
-  const [params, setParams] = useSearchParams<Filters>();
+  const [search, setSearch] = useSearch();
 
-  const [forms] = createResource(fetchAllForms);
+  const forms = createMemo(() => fetchAllForms());
 
-  const formIds = () => (params.formIds ? params.formIds.split(",") : []);
+  const formIds = () => search().getAll("formIds");
 
-  const [dashboard] = createResource(
-    () => {
-      const ids = formIds();
-      return forms() && ids.length > 0 ? { formIds: ids.join(",") } : undefined;
-    },
-    ({ formIds }) => fetchDashboard(formIds),
+  // Deferred, so picking another form registers at once while the last one loads.
+  const dashboard = createDeferred(() =>
+    formIds().length > 0 ? fetchDashboard(formIds()) : undefined,
   );
 
-  const dashboardData = () => (formIds().length > 0 ? dashboard() : undefined);
+  const maxFormIds = () => dashboard()?.maxFormIds;
+
+  const limitHint = () => {
+    const max = maxFormIds();
+    if (max === undefined || formIds().length < max) return undefined;
+    return `Máximo ${max} ${max === 1 ? "formulario" : "formularios"}`;
+  };
 
   function handleFormToggle(
     event: Event & { currentTarget: HTMLInputElement },
   ) {
     const next = toggleValue(formIds(), event.currentTarget);
-    setParams({ formIds: next.join(",") || undefined });
+    setSearch({ formIds: next });
   }
 
   const peopleByStatus = () => {
@@ -114,14 +115,16 @@ const AdminHomeView: Component = () => {
             name="formFilter"
             label="Formularios"
             placeholder="Selecciona formularios"
-            options={(forms() ?? []).map(toFormOption)}
+            options={forms().map(toFormOption)}
             value={formIds()}
+            max={maxFormIds()}
+            hint={limitHint()}
             onChange={handleFormToggle}
           />
         </div>
       </div>
 
-      <Show when={dashboardData()}>
+      <Show when={dashboard()}>
         {(data) => (
           <>
             <EarningsBoxes earnings={data().earnings} />

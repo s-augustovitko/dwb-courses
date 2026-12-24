@@ -9,7 +9,8 @@ cors:
     - https://web.localhost:3000
 
 email:
-  from: "no-reply@caminodeldiamante.pe"
+  provider: "smtp"
+  from: "registro@caminodeldiamante.pe"
   name: "[DWB] Camino del Diamante Perú"
   reply: "contacto@caminodeldiamante.pe"
   link: "https://web.localhost:3000"
@@ -25,5 +26,14 @@ default_user:
   name: "Salvador Augusto"
   email: "s.augustovitko@pm.me"
 
-zoho:
-  base_url: "https://cpaas.zoho.com/v1.1"
+# Mailpit (local/compose.yaml) catches every email: https://mail.localhost:3000
+smtp:
+  host: "mailpit"
+  port: 1025
+  tls: "none"
+
+# The fake Culqi API (local/compose.yaml)
+culqi:
+  base_url: "http://culqi:8080"
+  checkout_url: "https://culqi.localhost:3000/checkout-js"
+  threeds_url: "https://culqi.localhost:3000/3ds"

@@ -4,15 +4,17 @@ package culqi
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"time"
 )
 
 const (
 	providerName     = "culqi"
-	requestTimeout   = 10 * time.Second
 	maxResponseBytes = 1 << 20
 )
 
@@ -29,14 +31,14 @@ type Client struct {
 }
 
 // New builds a Client; redirects are never followed so the key isn't resent.
-func New(baseURL, secretKey string) *Client {
+func New(baseURL, secretKey string, timeout time.Duration) *Client {
 	return &Client{
 		baseURL:   baseURL,
 		secretKey: secretKey,
 		httpClient: &http.Client{
 			Transport: nil,
 			Jar:       nil,
-			Timeout:   requestTimeout,
+			Timeout:   timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -73,7 +75,7 @@ func (c *Client) doRequest(
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
 
 	request.Header.Set("Authorization", "Bearer "+c.secretKey)
@@ -82,15 +84,24 @@ func (c *Client) doRequest(
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, withoutURL(err)
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("read response: %w", err)
 	}
 
 	return response.StatusCode, raw, nil
+}
+
+// withoutURL drops the URL from a request error: it may hold a card token.
+func withoutURL(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		return urlErr.Err
+	}
+
+	return err
 }

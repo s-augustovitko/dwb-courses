@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"database/sql"
+	"time"
+)
 
 // Now returns the current time in UTC.
 func Now() time.Time {
@@ -12,4 +15,15 @@ func Now() time.Time {
 func FromUnix(seconds int64) time.Time {
 	//nolint:forbidigo // the one sanctioned call
 	return time.Unix(seconds, 0).UTC()
+}
+
+// FromNullUnix is FromUnix for a nullable column: nil when it is NULL.
+func FromNullUnix(value sql.NullInt64) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+
+	parsed := FromUnix(value.Int64)
+
+	return &parsed
 }

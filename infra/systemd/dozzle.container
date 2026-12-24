@@ -1,4 +1,4 @@
-# The podman socket controls all of this user's containers: login + IP allow list
+# The podman socket controls every container: login plus IP allow list
 [Unit]
 Description=Dozzle
 
@@ -7,14 +7,22 @@ Image={{ dozzle_image }}
 Environment=DOZZLE_AUTH_PROVIDER=simple
 Environment=DOZZLE_NO_ANALYTICS=true
 Volume=%t/podman/podman.sock:/var/run/docker.sock:ro
-Volume=dozzle_data:/data
+Volume=dozzle_data:/data:U
 Volume=%h/app/secrets/dozzle_users.yml:/data/users.yml:ro
 Network=dwb.network
 PublishPort=127.0.0.1:8080:8080
+# 1001 maps to the socket's host owner
+UserNS=keep-id:uid=1001,gid=1001
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
 PodmanArgs={{ podman_args.dozzle }}
+# JSON form: the image has no shell
+HealthCmd=["/dozzle", "healthcheck"]
+HealthInterval=10s
+# kill: podman's in-place restart loses the published port and health timer
+HealthOnFailure=kill
+Notify=healthy
 
 [Service]
 Restart=always

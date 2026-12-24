@@ -1,11 +1,9 @@
-# --------
-# Builder
-# --------
-FROM docker.io/library/golang:1.26-alpine AS builder
+FROM docker.io/library/golang:1.27.4-alpine AS builder
 
-RUN apk add build-base
+# The content of VERSION, passed by `make image`
+ARG VERSION
 
-RUN CGO_ENABLED=0 go install github.com/pressly/goose/v3/cmd/goose@latest
+RUN apk add build-base=0.5-r4
 
 WORKDIR /app
 
@@ -15,23 +13,19 @@ RUN go mod download
 # internal/database comes from `make deps`
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+# Embedded in the binary, which applies them with -migrate
+COPY infra/migrations/ ./infra/migrations/
 
-RUN CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o main ./cmd/...
+RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION:?}" -o main ./cmd/...
 
-# --------
-# Runtime
-# --------
-FROM docker.io/library/alpine:3
+FROM docker.io/library/alpine:3.25.1
 
 WORKDIR /server
 
 ENV TZ=UTC
 
 COPY --from=builder /app/main ./main
-COPY --from=builder /go/bin/goose ./goose
-COPY infra/migrations/ ./migrations/
 
-# Use non-root user (UID 1001)
 USER 1001
 
 ENTRYPOINT ["/server/main"]

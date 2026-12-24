@@ -4,10 +4,8 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/healthcheck"
 
-	"dwb-courses/internal/api"
 	"dwb-courses/internal/auth"
 	"dwb-courses/internal/config"
-	"dwb-courses/internal/countries"
 	"dwb-courses/internal/currency"
 	"dwb-courses/internal/dashboard"
 	"dwb-courses/internal/discount"
@@ -23,14 +21,10 @@ import (
 )
 
 func newGateway(cfg *config.Config) payments.Gateway {
-	return culqi.New(cfg.Culqi.BaseURL, cfg.Culqi.SecretKey)
+	return culqi.New(cfg.Culqi.BaseURL, cfg.Culqi.SecretKey, cfg.Culqi.Timeout)
 }
 
-func registerRoutes(
-	router fiber.Router,
-	srv api.Server,
-	catalog *countries.Catalog,
-) {
+func registerRoutes(router fiber.Router, srv server) {
 	router.Get(healthcheck.LivenessEndpoint, healthcheck.New(healthcheck.Config{
 		Probe:          func(_ fiber.Ctx) bool { return true },
 		ResponseFormat: healthcheck.FormatJSON,
@@ -54,6 +48,6 @@ func registerRoutes(
 	discount.Router(router, srv)
 	session.Router(router, srv)
 	meal.Router(router, srv)
-	publicform.Router(router, srv, catalog)
-	registration.Router(router, srv, catalog, newGateway(srv.Cfg()))
+	publicform.Router(router, srv)
+	registration.Router(router, srv)
 }

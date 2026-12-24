@@ -1,6 +1,6 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
+import { createForm, Field, FieldArray, Form } from "@formisch/solid/v2";
 import dayjs from "dayjs";
-import { type Component, createEffect, For } from "solid-js";
+import { type Component, createMemo, For, Show } from "solid-js";
 import * as v from "valibot";
 import {
   DatePicker,
@@ -11,22 +11,23 @@ import {
 } from "~/components/global";
 import type { CurrencyRef } from "~/models";
 import {
-  getPricesOrDefault,
   optionalText,
-  pricesField,
+  priceField,
+  priceInputs,
   requiredDate,
   requiredText,
 } from "~/utils";
 import type { DatedItem, DatedItemConfig } from "./config";
 
-const datedItemSchema = v.object({
-  name: requiredText(100),
-  hintText: optionalText(64),
-  date: requiredDate(),
-  prices: pricesField(),
-});
+const datedItemSchema = (savedDate?: string) =>
+  v.object({
+    name: requiredText(100),
+    hintText: optionalText(64),
+    date: requiredDate(savedDate),
+    prices: v.array(priceField()),
+  });
 
-export type DatedItemSchema = v.InferOutput<typeof datedItemSchema>;
+export type DatedItemSchema = v.InferOutput<ReturnType<typeof datedItemSchema>>;
 
 type Props = {
   config: DatedItemConfig;
@@ -35,79 +36,87 @@ type Props = {
   currencies: CurrencyRef[];
 
   onClose: () => void;
-  onSubmit: (values: DatedItemSchema) => Promise<void> | void;
+  onSubmit: (values: DatedItemSchema) => Promise<unknown> | undefined;
 };
 
-export const DatedItemModal: Component<Props> = (props) => {
-  const [form, { Form, Field }] = createForm<DatedItemSchema>({
-    validate: valiForm(datedItemSchema),
-    validateOn: "change",
-    initialValues: { name: "", hintText: "", date: "", prices: {} },
-  });
+const initialInput = (item: DatedItem | null, currencies: CurrencyRef[]) => ({
+  name: item?.name ?? "",
+  hintText: item?.hintText ?? "",
+  date: item?.date ?? "",
+  prices: priceInputs(currencies, item),
+});
 
-  createEffect(() => {
-    if (props.open) {
-      reset(form, {
-        initialValues: {
-          name: props.item?.name ?? "",
-          hintText: props.item?.hintText ?? "",
-          date: props.item?.date ?? "",
-          prices: getPricesOrDefault(props.currencies, props.item),
-        },
-      });
-    }
-  });
+export const DatedItemModal: Component<Props> = (props) => (
+  <Show when={props.open}>
+    <DatedItemForm {...props} />
+  </Show>
+);
+
+const DatedItemForm: Component<Props> = (props) => {
+  // Every opening starts from the item being edited, or from empty values.
+  const form = createMemo(() =>
+    createForm({
+      schema: datedItemSchema(props.item?.date),
+      initialInput: initialInput(props.item, props.currencies),
+      validate: "change",
+    }),
+  );
+  const loading = () => form().isSubmitting;
 
   return (
-    <Form
-      onSubmit={(values) => props.onSubmit(v.parse(datedItemSchema, values))}
-    >
+    <Form of={form()} onSubmit={(output) => props.onSubmit(output)}>
       <Modal
-        open={props.open}
+        open
         title={
           props.item
             ? `Editar ${props.item.name}`
             : `Agregar ${props.config.singular}`
         }
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={loading()}
         footer={
           <ModalFooter
             submitLabel={props.item ? "Guardar" : "Crear"}
-            loading={form.submitting}
+            loading={loading()}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="name">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["name"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Nombre"
             />
           )}
         </Field>
 
-        <Field name="hintText">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["hintText"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label="Texto de ayuda"
             />
           )}
         </Field>
 
-        <Field name="date">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["date"]}>
+          {(field) => (
             <DatePicker
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label="Fecha"
               minDate={dayjs().subtract(1, "year")}
               maxDate={dayjs().add(1, "year")}
@@ -119,21 +128,27 @@ export const DatedItemModal: Component<Props> = (props) => {
 
         <h2 class="subtitle">Precios</h2>
 
-        <For each={props.currencies}>
-          {(currency) => (
-            <Field name={`prices.${currency.code}`}>
-              {(field, fieldProps) => (
-                <MoneyInput
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
-                  required
-                  label={`Precio (${currency.displayName})`}
-                />
+        <FieldArray of={form()} path={["prices"]}>
+          {(prices) => (
+            <For each={prices.items}>
+              {(_, index) => (
+                <Field of={form()} path={["prices", index()]}>
+                  {(field) => (
+                    <MoneyInput
+                      {...field.props}
+                      value={field.input}
+                      error={field.errors?.[0]}
+                      edited={field.isEdited}
+                      submitted={form().isSubmitted}
+                      required
+                      label={`Precio (${props.currencies[index()]?.displayName})`}
+                    />
+                  )}
+                </Field>
               )}
-            </Field>
+            </For>
           )}
-        </For>
+        </FieldArray>
       </Modal>
     </Form>
   );

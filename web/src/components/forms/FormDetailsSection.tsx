@@ -1,26 +1,35 @@
-import type { Accessor } from "solid-js";
 import {
+  action,
   type Component,
   createMemo,
-  createResource,
   createSignal,
+  Errored,
+  onFlush,
   Show,
+  type StoreSetter,
 } from "solid-js";
-import { Accordion, ConfirmModal } from "~/components/global";
-import type { Currency, CurrencyRef, Form } from "~/models";
+import { fetchCurrencies } from "~/components/currency";
+import {
+  Accordion,
+  ActiveConfirmModal,
+  ConfirmModal,
+} from "~/components/global";
+import type { CurrencyRef, Form } from "~/models";
 import { useNotifications, useSession } from "~/stores";
-import { errorText, Method, request, runOptimistic } from "~/utils";
-import { AddCurrencyModal, type AddCurrencySchema } from "./AddCurrencyModal";
+import { Method, request, runAction } from "~/utils";
+import { AddCurrencyModal } from "./AddCurrencyModal";
 import {
   CreateUpdateFormModal,
   type UpdateFormSchema,
 } from "./CreateUpdateFormModal";
 import { FormCurrenciesTable } from "./FormCurrenciesTable";
+import { FormSummary } from "./FormSummary";
 
 type Props = {
   formId: string;
-  form: Accessor<Form | undefined>;
-  setForm: (value: Form) => void;
+  form: Form;
+  setForm: StoreSetter<Form>;
+  onRefresh: () => void;
 };
 
 export const FormDetailsSection: Component<Props> = (props) => {
@@ -32,187 +41,128 @@ export const FormDetailsSection: Component<Props> = (props) => {
   const [removeCurrencyConfirm, setRemoveCurrencyConfirm] =
     createSignal<CurrencyRef | null>(null);
   const [enabledConfirm, setEnabledConfirm] = createSignal<{
-    enabled: boolean;
+    active: boolean;
   } | null>(null);
 
-  async function fetchCurrencies(): Promise<Currency[]> {
-    try {
-      return await request<Currency[]>("currency", Method.GET, {
-        active: "true",
-      });
-    } catch (err) {
-      notifications.error(errorText(err));
-      return [];
-    }
-  }
-  const [globalCurrencies] = createResource(fetchCurrencies);
-  const currencyOptions = createMemo(() =>
-    (globalCurrencies() ?? []).map((currency) => ({
-      value: currency.code,
-      label: currency.displayName,
-    })),
+  // The active currencies the form does not have yet. A failed load leaves the button
+  // enabled and shows its error in the modal, the reader under its own boundary.
+  const activeCurrencies = createMemo(() => fetchCurrencies("true"));
+  const availableCurrencies = createMemo(() =>
+    activeCurrencies().filter(
+      (currency) =>
+        !props.form.currencies.some((c) => c.code === currency.code),
+    ),
   );
-  const availableCurrencyOptions = createMemo(() => {
-    const existing = new Set(
-      (props.form()?.currencies ?? []).map((c) => c.code),
-    );
-    return currencyOptions().filter((option) => !existing.has(option.value));
+
+  const updateForm = action(function* (values: UpdateFormSchema) {
+    props.setForm((form) => {
+      Object.assign(form, values);
+    });
+    yield request<null>(`form/${props.formId}`, Method.PUT, { body: values });
+    props.onRefresh();
   });
 
-  async function handleUpdateFormOptimistically(values: UpdateFormSchema) {
-    const previous = props.form();
-    if (!previous) {
-      return;
-    }
+  const setFormEnabled = action(function* (enabled: boolean) {
+    props.setForm((form) => {
+      form.isEnabled = enabled;
+    });
+    yield request<null>(`form/${props.formId}/enabled`, Method.PATCH, {
+      body: {
+        enabled,
+      },
+    });
+    props.onRefresh();
+  });
 
-    props.setForm({ ...previous, ...values });
-    setUpdateFormOpen(false);
+  const addCurrency = action(function* (currency: CurrencyRef) {
+    props.setForm((form) => {
+      form.currencies.push(currency);
+    });
+    yield request<null>(
+      `form/${props.formId}/currencies/${currency.code}`,
+      Method.PUT,
+    );
+    props.onRefresh();
+  });
 
-    await runOptimistic({
-      action: () =>
-        request<null>(`form/${props.formId}`, Method.PUT, undefined, values),
-      rollback: () => props.setForm(previous),
+  const removeCurrency = action(function* (code: string) {
+    props.setForm((form) => {
+      form.currencies = form.currencies.filter((c) => c.code !== code);
+    });
+    yield request<null>(
+      `form/${props.formId}/currencies/${code}`,
+      Method.DELETE,
+    );
+    props.onRefresh();
+  });
+
+  function handleUpdateForm(values: UpdateFormSchema) {
+    onFlush(() => setUpdateFormOpen(false));
+    return runAction({
+      action: () => updateForm(values),
       successMessage: "Formulario actualizado",
       notify: notifications,
     });
   }
 
-  async function handleSetEnabledOptimistically() {
+  async function handleSetEnabled() {
     const confirm = enabledConfirm();
-    const previous = props.form();
-    if (!confirm || !previous) {
+    if (!confirm) {
       return;
     }
-    const { enabled } = confirm;
+    const { active } = confirm;
 
-    props.setForm({ ...previous, isEnabled: enabled });
-    setEnabledConfirm(null);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(`form/${props.formId}/enabled`, Method.PATCH, undefined, {
-          enabled,
-        }),
-      rollback: () => props.setForm(previous),
-      successMessage: `Formulario ${enabled ? "habilitado" : "deshabilitado"}`,
+    onFlush(() => setEnabledConfirm(null));
+    await runAction({
+      action: () => setFormEnabled(active),
+      successMessage: `Formulario ${active ? "habilitado" : "deshabilitado"}`,
       notify: notifications,
     });
   }
 
-  async function handleAddCurrencyOptimistically(values: AddCurrencySchema) {
-    const previous = props.form();
-    if (!previous) {
-      return;
-    }
-
-    const match = (globalCurrencies() ?? []).find(
-      (c) => c.code === values.code,
-    );
-    const nextCurrencies = [
-      ...previous.currencies,
-      { code: values.code, displayName: match?.displayName ?? values.code },
-    ];
-    props.setForm({ ...previous, currencies: nextCurrencies });
-    setAddCurrencyOpen(false);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `form/${props.formId}/currencies/${values.code}`,
-          Method.PUT,
-        ),
-      rollback: () => props.setForm(previous),
+  function handleAddCurrency(currency: CurrencyRef) {
+    onFlush(() => setAddCurrencyOpen(false));
+    return runAction({
+      action: () => addCurrency(currency),
       successMessage: "Moneda agregada",
       notify: notifications,
     });
   }
 
-  async function handleRemoveCurrencyOptimistically() {
+  async function handleRemoveCurrency() {
     const target = removeCurrencyConfirm();
-    const previous = props.form();
-    if (!target || !previous) {
+    if (!target) {
       return;
     }
 
-    const nextCurrencies = previous.currencies.filter(
-      (c) => c.code !== target.code,
-    );
-    props.setForm({ ...previous, currencies: nextCurrencies });
-    setRemoveCurrencyConfirm(null);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `form/${props.formId}/currencies/${target.code}`,
-          Method.DELETE,
-        ),
-      rollback: () => props.setForm(previous),
+    onFlush(() => setRemoveCurrencyConfirm(null));
+    await runAction({
+      action: () => removeCurrency(target.code),
       successMessage: "Moneda quitada",
       notify: notifications,
     });
   }
 
+  const addCurrencyButton = (disabled: boolean) => (
+    <button
+      type="button"
+      class="button is-primary"
+      disabled={disabled}
+      onClick={() => setAddCurrencyOpen(true)}
+    >
+      Agregar moneda
+    </button>
+  );
+
   return (
     <>
       <Accordion title="Datos del formulario" initialOpen>
-        <div class="columns block">
-          <div class="column">
-            <div>
-              <p class="wrap-anywhere">
-                <strong>Título:</strong> {props.form()?.title}
-              </p>
-              <p class="wrap-anywhere keep-line-breaks">
-                <strong>Descripción:</strong> {props.form()?.description || "-"}
-              </p>
-
-              <div class="tags mt-4">
-                <Show when={props.form()?.showArrivalAndDeparture}>
-                  <span class="tag">Llegada/partida</span>
-                </Show>
-                <Show when={props.form()?.showInsurance}>
-                  <span class="tag">Seguro</span>
-                </Show>
-                <Show when={props.form()?.showEmergencyContact}>
-                  <span class="tag">Contacto de emergencia</span>
-                </Show>
-                <Show when={props.form()?.disableSessionSelection}>
-                  <span class="tag is-danger">Sesiones deshabilitadas</span>
-                </Show>
-                <Show when={props.form()?.disableMealSelection}>
-                  <span class="tag is-danger">Comidas deshabilitadas</span>
-                </Show>
-                <Show when={props.form()?.disableDonation}>
-                  <span class="tag is-danger">Donaciones deshabilitadas</span>
-                </Show>
-              </div>
-            </div>
-          </div>
-
-          <div class="column is-narrow">
-            <div class="buttons">
-              <Show when={canWrite()}>
-                <button
-                  type="button"
-                  class="button is-info"
-                  classList={{ "is-light": !props.form()?.isEnabled }}
-                  onClick={() =>
-                    setEnabledConfirm({ enabled: !props.form()?.isEnabled })
-                  }
-                >
-                  {props.form()?.isEnabled ? "Deshabilitar" : "Habilitar"}
-                </button>
-
-                <button
-                  type="button"
-                  class="button is-primary"
-                  onClick={() => setUpdateFormOpen(true)}
-                >
-                  Editar
-                </button>
-              </Show>
-            </div>
-          </div>
-        </div>
+        <FormSummary
+          form={props.form}
+          canWrite={canWrite()}
+          onSetEnabled={(active) => setEnabledConfirm({ active })}
+          onEdit={() => setUpdateFormOpen(true)}
+        />
 
         <div class="level">
           <div class="level-left">
@@ -222,43 +172,34 @@ export const FormDetailsSection: Component<Props> = (props) => {
           <Show when={canAdmin()}>
             <div class="level-right">
               <div class="buttons">
-                <button
-                  type="button"
-                  class="button is-primary"
-                  disabled={availableCurrencyOptions().length === 0}
-                  onClick={() => setAddCurrencyOpen(true)}
-                >
-                  Agregar moneda
-                </button>
+                <Errored fallback={addCurrencyButton(false)}>
+                  {addCurrencyButton(availableCurrencies().length === 0)}
+                </Errored>
               </div>
             </div>
           </Show>
         </div>
 
         <FormCurrenciesTable
-          currencies={props.form()?.currencies ?? []}
+          currencies={props.form.currencies}
           canAdmin={canAdmin()}
           onRemove={setRemoveCurrencyConfirm}
         />
       </Accordion>
 
-      <Show when={props.form()}>
-        {(form) => (
-          <CreateUpdateFormModal
-            open={updateFormOpen()}
-            form={form()}
-            currencyOptions={[]}
-            onClose={() => setUpdateFormOpen(false)}
-            onSubmit={handleUpdateFormOptimistically}
-          />
-        )}
-      </Show>
+      <CreateUpdateFormModal
+        open={updateFormOpen()}
+        form={props.form}
+        currencyOptions={[]}
+        onClose={() => setUpdateFormOpen(false)}
+        onSubmit={handleUpdateForm}
+      />
 
       <AddCurrencyModal
         open={addCurrencyOpen()}
-        currencyOptions={availableCurrencyOptions()}
+        currencies={availableCurrencies()}
         onClose={() => setAddCurrencyOpen(false)}
-        onSubmit={handleAddCurrencyOptimistically}
+        onSubmit={handleAddCurrency}
       />
 
       <ConfirmModal
@@ -266,25 +207,17 @@ export const FormDetailsSection: Component<Props> = (props) => {
         title="Quitar moneda"
         message={`¿Seguro que deseas quitar ${removeCurrencyConfirm()?.displayName ?? ""}? Se eliminarán los precios asociados en sesiones, comidas y descuentos.`}
         confirmLabel="Quitar"
+        danger
         onCancel={() => setRemoveCurrencyConfirm(null)}
-        onConfirm={handleRemoveCurrencyOptimistically}
+        onConfirm={handleRemoveCurrency}
       />
 
-      <ConfirmModal
-        open={Boolean(enabledConfirm())}
-        title={
-          enabledConfirm()?.enabled
-            ? "Habilitar formulario"
-            : "Deshabilitar formulario"
-        }
-        message={
-          enabledConfirm()?.enabled
-            ? `¿Seguro que deseas habilitar ${props.form()?.title ?? ""}?`
-            : `¿Seguro que deseas deshabilitar ${props.form()?.title ?? ""}?`
-        }
-        confirmLabel={enabledConfirm()?.enabled ? "Habilitar" : "Deshabilitar"}
+      <ActiveConfirmModal
+        noun="formulario"
+        pending={enabledConfirm()}
+        name={props.form.title}
         onCancel={() => setEnabledConfirm(null)}
-        onConfirm={handleSetEnabledOptimistically}
+        onConfirm={handleSetEnabled}
       />
     </>
   );

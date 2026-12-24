@@ -11,14 +11,6 @@ INSERT INTO meals (
 )
 RETURNING *;
 
--- name: ListActiveMealsByForm :many
-SELECT *
-FROM meals
-WHERE
-    form_id = ?
-    AND is_active = TRUE
-ORDER BY sort_order, meal_date;
-
 -- name: GetMealById :one
 SELECT *
 FROM meals
@@ -57,11 +49,13 @@ INSERT INTO meal_prices (
 
 -- name: ListMealPrices :many
 SELECT
-    meal_id,
-    currency_code,
-    amount_cents
-FROM meal_prices
-WHERE meal_id = ?;
+    mp.meal_id,
+    mp.currency_code,
+    mp.amount_cents
+FROM meal_prices mp
+JOIN currencies c ON c.code = mp.currency_code
+WHERE mp.meal_id = ?
+ORDER BY c.sort_order, c.code;
 
 -- name: GetMealPrice :one
 SELECT
@@ -79,7 +73,6 @@ DELETE FROM meal_prices
 WHERE meal_id = ?;
 
 -- name: ListMealsByForm :many
--- Admin-facing: all meals for a form, filtered by active state.
 SELECT *
 FROM meals
 WHERE
@@ -111,6 +104,8 @@ SELECT
     mp.amount_cents
 FROM meal_prices mp
 JOIN meals m ON m.id = mp.meal_id
+JOIN currencies c ON c.code = mp.currency_code
 WHERE
     m.form_id = ?
-    AND m.is_active = ?;
+    AND m.is_active = ?
+ORDER BY c.sort_order, c.code;

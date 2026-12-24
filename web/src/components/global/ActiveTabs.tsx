@@ -1,40 +1,47 @@
-import { A, useSearchParams } from "@solidjs/router";
 import type { Component } from "solid-js";
+import { useSearch } from "~/utils";
 
 /** Reads a boolean tab query param; anything but "false" means enabled. */
 export function useActiveParam(param: string): () => boolean {
-  const [searchParams] = useSearchParams();
-  return () => searchParams[param] !== "false";
+  const [search] = useSearch();
+  return () => search().get(param) !== "false";
 }
 
-export const ActiveTabs: Component<{ param: string }> = (props) => {
-  const [searchParams] = useSearchParams();
-  const isActive = useActiveParam(props.param);
+/** `label` names the tab set after its section, so several on one page tell apart. */
+export const ActiveTabs: Component<{ param: string; label: string }> = (
+  props,
+) => {
+  const [search] = useSearch();
+  const isActive = () => search().get(props.param) !== "false";
 
   const href = (active: boolean) => {
-    const params = new URLSearchParams(
-      Object.entries(searchParams).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
+    const params = new URLSearchParams(search());
     params.set(props.param, String(active));
     return `?${params.toString()}`;
   };
 
   return (
-    <div class="tabs is-boxed">
+    <nav class="tabs is-boxed" aria-label={props.label}>
       <ul>
-        <li classList={{ "is-active": isActive() }}>
-          <A href={href(true)} noScroll>
+        <li class={{ "is-active": isActive() }}>
+          <a
+            href={href(true)}
+            noscroll
+            aria-current={isActive() ? "page" : undefined}
+          >
             Habilitados
-          </A>
+          </a>
         </li>
-        <li classList={{ "is-active": !isActive() }}>
-          <A href={href(false)} noScroll>
+        <li class={{ "is-active": !isActive() }}>
+          <a
+            href={href(false)}
+            noscroll
+            aria-current={isActive() ? undefined : "page"}
+          >
             Deshabilitados
-          </A>
+          </a>
         </li>
       </ul>
-    </div>
+    </nav>
   );
 };

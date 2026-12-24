@@ -3,7 +3,7 @@ import { Icon, type Props } from "./Icon";
 
 export const IconInfo: Component<Props> = (props) => {
   return (
-    <Icon {...props} class={`darken-on-hover ${props.class ?? ""}`}>
+    <Icon {...props} class={["darken-on-hover", props.class]}>
       <svg
         viewBox="0 0 512 512"
         fill="currentColor"
@@ -11,7 +11,6 @@ export const IconInfo: Component<Props> = (props) => {
         height="1em"
         width="1em"
         xmlns="http://www.w3.org/2000/svg"
-        style="overflow: visible;"
       >
         <path
           fill="currentColor"

@@ -13,7 +13,7 @@ export const LinesSkeleton: Component<{ lines?: number }> = (props) => (
   </div>
 );
 
-export const TableSkeleton: Component<{ rows?: number }> = (props) => (
+const TableSkeleton: Component<{ rows?: number }> = (props) => (
   <div
     class="table-container"
     role="status"

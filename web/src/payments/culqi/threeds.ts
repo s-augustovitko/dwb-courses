@@ -1,3 +1,4 @@
+import type { PaymentConfig } from "~/models";
 import { loadScript } from "../scripts";
 import {
   type AuthenticationRequest,
@@ -6,7 +7,6 @@ import {
 } from "../types";
 import { ABORTED, NOT_LOADED } from "./errors";
 
-const THREEDS_URL = "https://3ds.culqi.com";
 const AUTH_CANCELLED = "Autenticación cancelada";
 const AUTH_FAILED = "No se pudo autenticar la tarjeta";
 
@@ -35,7 +35,7 @@ function isText(value: unknown): value is string {
   return typeof value === "string" && value !== "";
 }
 
-/** Validates the 3DS payload and drops the optional fields Culqi leaves empty (they only exist on some 3DS versions). */
+/** Drops the optional fields Culqi leaves empty: they only exist on some 3DS versions. */
 function parseParameters(value: unknown): ThreeDSParameters | null {
   if (typeof value !== "object" || value === null) return null;
   const fields = value as Record<string, unknown>;
@@ -50,13 +50,15 @@ function parseParameters(value: unknown): ThreeDSParameters | null {
   return parameters as ThreeDSParameters;
 }
 
-export async function loadThreeDS(publicKey: string): Promise<string> {
-  await loadScript(THREEDS_URL);
+export async function loadThreeDS(
+  config: Pick<PaymentConfig, "publicKey" | "threeDsUrl">,
+): Promise<string> {
+  await loadScript(config.threeDsUrl);
 
   const threeDS = window.Culqi3DS;
   if (!threeDS) throw new PaymentError(NOT_LOADED);
 
-  threeDS.publicKey = publicKey;
+  threeDS.publicKey = config.publicKey;
   const deviceId = await threeDS.generateDevice();
   if (!deviceId || !UUID_V4.test(deviceId)) throw new PaymentError(NOT_LOADED);
 

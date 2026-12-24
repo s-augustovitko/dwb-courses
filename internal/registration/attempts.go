@@ -5,14 +5,8 @@ import (
 	"time"
 )
 
-const (
-	maxChargeAttempts = 5
-	attemptWindow     = 24 * time.Hour
-)
-
-// attemptCounter counts attempts per key in a fixed window. It lives in this
-// process's memory (the API runs as a single instance), so the counts reset
-// when the API restarts.
+// attemptCounter counts attempts per key in a fixed window, in memory (the API
+// runs as a single instance), so counts reset when it restarts.
 type attemptCounter struct {
 	mu      sync.Mutex
 	limit   int

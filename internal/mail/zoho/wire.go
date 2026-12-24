@@ -32,7 +32,6 @@ type emailBody struct {
 type errorResponse struct {
 	Data struct {
 		ErrorCode string `json:"error_code"`
-		Message   string `json:"message"`
 	} `json:"data"`
 }
 

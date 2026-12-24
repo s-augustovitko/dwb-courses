@@ -1,11 +1,19 @@
 package currency
 
 import (
+	"errors"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
 	"dwb-courses/internal/auth"
 	"dwb-courses/internal/database"
+)
+
+// Errors returned by the currency logic.
+var (
+	ErrDefaultInactive = errors.New("the default currency must stay active")
+	ErrIncompleteOrder = errors.New("the order must list every active currency")
 )
 
 // Router registers currency-management routes.

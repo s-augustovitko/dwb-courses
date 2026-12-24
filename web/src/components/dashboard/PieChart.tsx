@@ -4,8 +4,8 @@ import {
   type Component,
   createEffect,
   createSignal,
+  createUniqueId,
   For,
-  onCleanup,
   Show,
 } from "solid-js";
 import { ChartTooltip } from "./ChartTooltip";
@@ -38,28 +38,47 @@ export const PieChart: Component<Props> = (props) => {
   const [hover, setHover] = createSignal<Hover>();
 
   // Recreated on every change: the data is small and it keeps the chart in sync.
-  createEffect(() => {
-    const element = container();
-    if (!element || width() === 0 || total(props.slices) === 0) return;
+  createEffect(
+    () => {
+      const element = container();
+      const chartWidth = width();
+      const slices = props.slices;
+      return element && chartWidth > 0 && total(slices) > 0
+        ? { element, chartWidth, slices }
+        : undefined;
+    },
+    (input) => {
+      if (!input) return;
+      const { element, chartWidth, slices } = input;
 
-    const handle = chart(element, {
-      data: {
-        series: props.slices.map((slice, index) => ({
-          name: slice.name,
-          className: seriesClass(index),
-          value: slice.value,
-          meta: String(index),
-        })),
-      },
-      coordinates: "polar",
-      layers: [pie({ ignoreEmptyValues: true })],
-      className: "ct-chart-pie",
-      width: width(),
-      height: CHART_HEIGHT,
-    });
+      const handle = chart(element, {
+        data: {
+          series: slices.map((slice, index) => ({
+            name: slice.name,
+            className: seriesClass(index),
+            value: slice.value,
+            meta: String(index),
+          })),
+        },
+        coordinates: "polar",
+        layers: [pie({ ignoreEmptyValues: true })],
+        className: "ct-chart-pie",
+        width: chartWidth,
+        height: CHART_HEIGHT,
+        on: {
+          // Bulma pairs each color with the text color that contrasts with it.
+          compose: (current) =>
+            current.role === "label" && current.ctx.seriesIndex !== undefined
+              ? current.attr({
+                  style: `--ct-label-color: var(--bulma-${slices[current.ctx.seriesIndex].color}-invert)`,
+                })
+              : undefined,
+        },
+      });
 
-    onCleanup(() => handle.destroy());
-  });
+      return () => handle.destroy();
+    },
+  );
 
   function handleMouseMove(event: MouseEvent) {
     const meta = (event.target as Element)
@@ -73,15 +92,19 @@ export const PieChart: Component<Props> = (props) => {
     setHover({ sliceIndex: Number(meta), ...tooltipPosition(wrapper, event) });
   }
 
+  const titleId = createUniqueId();
+
   return (
-    <div class="box">
-      <h2 class="title is-5">{props.title}</h2>
+    <section class="box" aria-labelledby={titleId}>
+      <h2 class="title is-5" id={titleId}>
+        {props.title}
+      </h2>
 
       <div class="tags">
-        <For each={props.slices}>
+        <For each={props.slices} keyed={(slice) => slice.name}>
           {(slice) => (
-            <span class={`tag is-light is-${slice.color}`}>
-              {slice.name}: {slice.value}
+            <span class={`tag is-light is-${slice().color}`}>
+              {slice().name}: {slice().value}
             </span>
           )}
         </For>
@@ -119,6 +142,6 @@ export const PieChart: Component<Props> = (props) => {
           </Show>
         </div>
       </Show>
-    </div>
+    </section>
   );
 };

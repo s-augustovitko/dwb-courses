@@ -18,9 +18,10 @@ INSERT INTO submissions (
     emergency_contact_country_code,
     emergency_contact_email,
     audience,
-    dietary_preference
+    dietary_preference,
+    search_text
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 RETURNING *;
 
@@ -48,6 +49,7 @@ SET
     emergency_contact_phone = ?,
     emergency_contact_country_code = ?,
     emergency_contact_email = ?,
+    search_text = ?,
     updated_at = unixepoch()
 WHERE id = ?;
 
@@ -75,7 +77,7 @@ SELECT
 FROM sessions
 WHERE
     form_id = ?
-    AND is_active = 1;
+    AND is_active = TRUE;
 
 -- name: RemoveSubmissionSession :exec
 DELETE FROM submission_sessions
@@ -85,6 +87,11 @@ WHERE
 
 -- name: CountSubmissionSessions :one
 SELECT COUNT(*) AS count
+FROM submission_sessions
+WHERE submission_id = ?;
+
+-- name: ListSubmissionSessionIds :many
+SELECT session_id
 FROM submission_sessions
 WHERE submission_id = ?;
 
@@ -108,7 +115,7 @@ SELECT
 FROM meals
 WHERE
     form_id = ?
-    AND is_active = 1;
+    AND is_active = TRUE;
 
 -- name: RemoveSubmissionMeal :exec
 DELETE FROM submission_meals
@@ -118,5 +125,10 @@ WHERE
 
 -- name: CountSubmissionMeals :one
 SELECT COUNT(*) AS count
+FROM submission_meals
+WHERE submission_id = ?;
+
+-- name: ListSubmissionMealIds :many
+SELECT meal_id
 FROM submission_meals
 WHERE submission_id = ?;

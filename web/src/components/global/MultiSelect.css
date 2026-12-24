@@ -1,12 +1,11 @@
 .multi-select {
-  display: block;
-}
-
-.multi-select.is-primary {
   --ms-h: var(--bulma-primary-h);
   --ms-s: var(--bulma-primary-s);
   --ms-l: var(--bulma-primary-l);
+
+  display: block;
 }
+
 .multi-select.is-link {
   --ms-h: var(--bulma-link-h);
   --ms-s: var(--bulma-link-s);
@@ -27,16 +26,6 @@
   --ms-s: var(--bulma-danger-s);
   --ms-l: var(--bulma-danger-l);
 }
-.multi-select.is-dark {
-  --ms-h: var(--bulma-dark-h);
-  --ms-s: var(--bulma-dark-s);
-  --ms-l: var(--bulma-dark-l);
-}
-.multi-select.is-light {
-  --ms-h: var(--bulma-light-h);
-  --ms-s: var(--bulma-light-s);
-  --ms-l: var(--bulma-light-l);
-}
 
 .multi-select .dropdown-trigger,
 .multi-select .dropdown-menu {
@@ -46,10 +35,6 @@
 .dropdown-trigger .tags.multi-select-tags {
   flex: 1 1 auto;
   margin-bottom: 0px;
-}
-
-.multi-select-placeholder {
-  color: var(--bulma-text-weak);
 }
 
 .multi-select-options {

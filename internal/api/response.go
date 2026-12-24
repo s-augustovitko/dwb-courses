@@ -1,10 +1,7 @@
 package api
 
 import (
-	"errors"
-
 	"github.com/gofiber/fiber/v3"
-	"github.com/rs/zerolog"
 )
 
 // Response is the standard JSON response envelope.
@@ -26,8 +23,18 @@ type AppError struct {
 	Err     error
 }
 
+// Error is the ErrorType, then the cause when there is one.
 func (e AppError) Error() string {
-	return e.Message
+	if e.Err == nil {
+		return e.Message
+	}
+
+	return e.Message + ": " + e.Err.Error()
+}
+
+// Unwrap returns the cause, so errors.Is and errors.As see through an AppError.
+func (e AppError) Unwrap() error {
+	return e.Err
 }
 
 // Send writes the error as a JSON response.
@@ -42,15 +49,4 @@ func (e AppError) Send(c fiber.Ctx) error {
 // Error builds an AppError for the given type and cause.
 func Error(typ ErrorType, err error) AppError {
 	return AppError{Code: typ.Code(), Message: string(typ), Err: err}
-}
-
-// ErrorLoggerDict builds a structured log entry for an error and its cause.
-func ErrorLoggerDict(err error) *zerolog.Event {
-	errDict := zerolog.Dict().Str("message", err.Error())
-
-	if e, ok := errors.AsType[AppError](err); ok && e.Err != nil {
-		errDict.Str("err_message", e.Err.Error())
-	}
-
-	return errDict
 }

@@ -1,9 +1,9 @@
-import { createForm, reset, setValue, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import { Input, Modal, ModalFooter } from "~/components/global";
 import type { Currency } from "~/models";
-import { REQUIRED, requiredText } from "~/utils";
+import { currencyCode, REQUIRED, requiredText } from "~/utils";
 
 type Props = {
   open: boolean;
@@ -17,7 +17,7 @@ const createUpdateCurrencySchema = v.object({
   code: v.pipe(
     v.string(),
     v.nonEmpty(REQUIRED),
-    v.regex(/^[A-Z]{3}$/, "Debe ser un código de 3 letras mayúsculas, ej. USD"),
+    currencyCode("Debe ser un código ISO 4217 de 3 letras mayúsculas, ej. USD"),
   ),
   displayName: requiredText(100),
 });
@@ -26,58 +26,59 @@ export type CreateUpdateCurrencySchema = v.InferOutput<
   typeof createUpdateCurrencySchema
 >;
 
-export const CreateUpdateCurrencyModal: Component<Props> = (props) => {
+const initialInput = (currency: Currency | null) => ({
+  code: currency?.code ?? "",
+  displayName: currency?.displayName ?? "",
+});
+
+export const CreateUpdateCurrencyModal: Component<Props> = (props) => (
+  <Show when={props.open}>
+    <CurrencyForm {...props} />
+  </Show>
+);
+
+const CurrencyForm: Component<Props> = (props) => {
   const isUpdate = () => Boolean(props.currency);
 
-  const [form, { Form, Field }] = createForm<CreateUpdateCurrencySchema>({
-    validate: valiForm(createUpdateCurrencySchema),
-    validateOn: "change",
-    initialValues: { code: "", displayName: "" },
-  });
-
-  createEffect(() => {
-    if (props.open) {
-      reset(form, {
-        initialValues: {
-          code: props.currency?.code ?? "",
-          displayName: props.currency?.displayName ?? "",
-        },
-      });
-    }
-  });
+  // Every opening starts from the currency being edited, or from an empty form.
+  const form = createMemo(() =>
+    createForm({
+      schema: createUpdateCurrencySchema,
+      initialInput: initialInput(props.currency),
+      validate: "change",
+    }),
+  );
 
   return (
-    <Form
-      onSubmit={(values) =>
-        props.onSubmit(v.parse(createUpdateCurrencySchema, values))
-      }
-    >
+    <Form of={form()} onSubmit={(output) => props.onSubmit(output)}>
       <Modal
-        open={props.open}
+        open
         title={
           isUpdate()
             ? `Editar ${props.currency?.displayName}`
             : "Agregar moneda"
         }
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel={isUpdate() ? "Guardar" : "Crear"}
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="code">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["code"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              onInput={(e) =>
-                setValue(form, "code", e.currentTarget.value.toUpperCase())
+              {...field.props}
+              onInput={(event) =>
+                field.onInput(event.currentTarget.value.toUpperCase())
               }
-              value={field.value}
-              error={field.error}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Código"
               hint="Código ISO 4217 de 3 letras, ej. USD"
@@ -86,12 +87,14 @@ export const CreateUpdateCurrencyModal: Component<Props> = (props) => {
           )}
         </Field>
 
-        <Field name="displayName">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["displayName"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Nombre"
             />

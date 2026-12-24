@@ -3,15 +3,15 @@ package registration
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/rs/zerolog"
 
 	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
-	"dwb-courses/internal/payments"
 )
 
 const (
@@ -19,7 +19,6 @@ const (
 	maxChargeCents    = 999900
 	minGatewayNameLen = 2
 	descriptionPrefix = "Inscripción "
-	chargeTimeout     = 12 * time.Second
 
 	payStatusPaid       = "PAID"
 	payStatusNeedsAuth  = "REQUIRES_AUTHENTICATION"
@@ -44,7 +43,7 @@ type authentication3DSRequest struct {
 type payRequest struct {
 	TokenPath
 
-	TokenID           string                    `json:"tokenId"        validate:"required"`
+	TokenID           string                    `json:"tokenId"        validate:"required,max=64,printascii"`
 	DeviceID          string                    `json:"deviceId"       validate:"required,uuid4_rfc4122"`
 	Authentication3DS *authentication3DSRequest `json:"authentication" validate:"omitempty"`
 }
@@ -64,18 +63,8 @@ type payAttempt struct {
 	balance   int64
 }
 
-// payOutcome is the answer to a payment attempt; notify means this request
-// stored the payment, so the registrant still has to be emailed.
-type payOutcome struct {
-	response payResponse
-	notify   bool
-}
-
-func unconfirmed(status, message string) payOutcome {
-	return payOutcome{
-		response: payResponse{Status: status, Message: message},
-		notify:   false,
-	}
+func unconfirmed(status, message string) payResponse {
+	return payResponse{Status: status, Message: message}
 }
 
 // Pay charges the full balance with a gateway card token and settles the
@@ -86,43 +75,41 @@ func (s server) Pay(c fiber.Ctx) error {
 		return api.Error(api.ErrorTypeBadRequest, err)
 	}
 
-	if !s.gateway.ValidTokenID(body.TokenID) {
+	if !s.Gateway().ValidTokenID(body.TokenID) {
 		return api.Error(api.ErrorTypeBadRequest, nil)
 	}
 
-	attempt, outcome, err := s.payLocked(c, body)
+	response, err := s.payLocked(c, body)
 	if err != nil {
-		return err
+		return payError(err)
 	}
 
-	// Sent after the order lock is released so a slow mail server does not hold
-	// the order.
-	if outcome.notify {
-		ctx, cancel := s.Cfg().MdCtx(c)
-		defer cancel()
-
-		logger := s.Logger(c).With().Str("order", attempt.orderText).Logger()
-
-		s.emailConfirmation(
-			ctx,
-			&logger,
-			attempt.sub,
-			api.UUIDFromBytes(attempt.order.ID),
-			body.Token,
-			confirmationPaid,
-		)
-	}
-
-	return api.Success(c, outcome.response)
+	return api.Success(c, response)
 }
 
-// payLocked charges the order while holding its lock.
-func (s server) payLocked(
-	c fiber.Ctx, body payRequest,
-) (payAttempt, payOutcome, error) {
+func payError(err error) error {
+	switch {
+	case errors.Is(err, ErrFormClosed):
+		return api.Error(api.ErrorTypeNotFound, err)
+	case errors.Is(err, ErrNotPayable):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrCartChanged):
+		return api.Error(api.ErrorTypeCartChanged, err)
+	case errors.Is(err, ErrSelectionChanged):
+		return api.Error(api.ErrorTypeSelectionChanged, err)
+	case errors.Is(err, ErrInvalidSelection):
+		return api.Error(api.ErrorTypeSelectionUnavailable, err)
+	case errors.Is(err, ErrTooManyAttempts):
+		return api.Error(api.ErrorTypeRateLimit, err)
+	default:
+		return err
+	}
+}
+
+func (s server) payLocked(c fiber.Ctx, body payRequest) (payResponse, error) {
 	release, err := s.lockByToken(c, body.Token)
 	if err != nil {
-		return payAttempt{}, payOutcome{}, err
+		return payResponse{}, err
 	}
 	defer release()
 
@@ -131,32 +118,33 @@ func (s server) payLocked(
 	ctx, cancel := s.Cfg().LgCtx(c)
 	defer cancel()
 
-	attempt, err := loadPayAttempt(ctx, database.New(s.DB()), body.Token)
-	if err != nil {
-		return payAttempt{}, payOutcome{}, err
+	if err := s.repriceBeforeConfirm(ctx, s.Logger(c), body.Token); err != nil {
+		return payResponse{}, err
 	}
 
-	logger := s.Logger(c).With().Str("order", attempt.orderText).Logger()
+	attempt, err := s.loadPayAttempt(ctx, database.New(s.DB()), body.Token)
+	if err != nil {
+		return payResponse{}, err
+	}
+
+	logger := s.Logger(c).With(slog.String("order", attempt.orderText))
 
 	if attempt.order.PaymentPendingAt.Valid {
-		if err := s.clearExpiredPending(ctx, &logger, attempt); err != nil {
-			return payAttempt{}, payOutcome{}, err
+		if err := s.clearExpiredPending(ctx, logger, attempt); err != nil {
+			return payResponse{}, err
 		}
 	}
 
 	if !s.attempts.allowAttempt(attempt.orderText) {
-		logger.Warn().Msg("too many online payment attempts for the order")
+		logger.Warn("too many online payment attempts for the order")
 
-		return payAttempt{}, payOutcome{}, api.Error(
-			api.ErrorTypeRateLimit,
-			nil,
-		)
+		return payResponse{}, ErrTooManyAttempts
 	}
 
-	return attempt, s.chargeOnline(ctx, &logger, attempt, body), nil
+	return s.chargeOnline(ctx, logger, attempt, body), nil
 }
 
-func loadPayAttempt(
+func (s server) loadPayAttempt(
 	ctx context.Context,
 	q *database.Queries,
 	token string,
@@ -172,21 +160,22 @@ func loadPayAttempt(
 	}
 
 	if order.Status == statusDraft && !form.IsEnabled {
-		return payAttempt{}, api.Error(api.ErrorTypeNotFound, nil)
+		return payAttempt{}, ErrFormClosed
 	}
 
 	if err := requireSelection(ctx, q, form, sub.ID); err != nil {
 		return payAttempt{}, err
 	}
 
-	if !onlinePayable(order, sub, form, true) {
-		return payAttempt{}, api.Error(api.ErrorTypeConflict, nil)
+	rec := orderRecords{order: order, sub: sub, form: form}
+	if !onlinePayable(rec, true, s.pendingWindow()) {
+		return payAttempt{}, ErrNotPayable
 	}
 
 	// An order being paid is active: this keeps the idle-draft cleanup from
-	// deleting it mid-payment.
+	// deleting it mid-payment, and any attempt postpones the draft reminder.
 	if err := q.TouchOrder(ctx, order.ID); err != nil {
-		return payAttempt{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return payAttempt{}, fmt.Errorf("touch order: %w", err)
 	}
 
 	return payAttempt{
@@ -199,15 +188,15 @@ func loadPayAttempt(
 }
 
 func onlinePayable(
-	order database.GetOrderByIdRow,
-	sub database.Submission,
-	form database.Form,
+	rec orderRecords,
 	hasItems bool,
+	pendingWindow time.Duration,
 ) bool {
+	order, sub, form := rec.order, rec.sub, rec.form
 	balance := order.TotalAmountCents - order.AmountPaidCents
 
 	return hasItems && payableStatus(order.Status, form.IsEnabled) &&
-		!paymentPending(order.PaymentPendingAt) &&
+		!paymentPending(order.PaymentPendingAt, pendingWindow) &&
 		onlineCurrency(order.CurrencyCode) &&
 		balance >= minChargeCents && balance <= maxChargeCents && gatewayAcceptsPayer(sub)
 }
@@ -232,157 +221,18 @@ func gatewayAcceptsPayer(sub database.Submission) bool {
 // outcome, logging it once.
 func (s server) clearExpiredPending(
 	ctx context.Context,
-	logger *zerolog.Logger,
+	logger *slog.Logger,
 	attempt payAttempt,
 ) error {
 	if err := database.New(s.DB()).
 		ClearPaymentPending(ctx, attempt.order.ID); err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("clear expired payment pending: %w", err)
 	}
 
-	logger.Error().
-		Msg("a pending online payment expired without an outcome; check Culqi for a charge on this order")
+	logger.Error(
+		"a pending online payment expired without an outcome; " +
+			"check Culqi for a charge on this order",
+	)
 
 	return nil
-}
-
-func (s server) chargeOnline(
-	ctx context.Context,
-	logger *zerolog.Logger,
-	attempt payAttempt,
-	body payRequest,
-) payOutcome {
-	// Detached from the request so a client disconnect cannot turn a charge
-	// into an unknown outcome.
-	chargeCtx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx),
-		chargeTimeout,
-	)
-	defer cancel()
-
-	payerEmail, err := s.gateway.TokenEmail(chargeCtx, body.TokenID)
-	if err != nil {
-		logger.Error().
-			Err(err).
-			Msg("could not read the payer email from the card token")
-
-		return unconfirmed(payStatusFailed, messageFailed)
-	}
-
-	result, err := s.gateway.Charge(
-		chargeCtx,
-		newChargeRequest(attempt, body, payerEmail),
-	)
-
-	switch {
-	case errors.Is(err, payments.ErrOutcomeUnknown):
-		logger.Error().Err(err).Msg("online payment outcome unknown")
-
-		return s.awaitConfirmation(ctx, logger, attempt)
-	case err != nil:
-		logger.Error().Err(err).Msg("online payment rejected")
-
-		return unconfirmed(payStatusFailed, messageFailed)
-	}
-
-	switch result.Status {
-	case payments.ChargeRequiresAuthentication:
-		return unconfirmed(payStatusNeedsAuth, messageNeedsAuth)
-	case payments.ChargeDeclined:
-		return unconfirmed(payStatusFailed, result.UserMessage)
-	case payments.ChargeSucceeded:
-		return s.finishPayment(ctx, logger, attempt, result)
-	default:
-		return unconfirmed(payStatusFailed, messageFailed)
-	}
-}
-
-func newChargeRequest(
-	attempt payAttempt,
-	body payRequest,
-	payerEmail string,
-) payments.ChargeRequest {
-	request := payments.ChargeRequest{
-		AmountCents:  attempt.balance,
-		CurrencyCode: attempt.order.CurrencyCode,
-		Email:        payerEmail,
-		TokenID:      body.TokenID,
-		Description:  descriptionPrefix + attempt.title,
-		OrderID:      attempt.orderText,
-		Customer: payments.Customer{
-			FirstName:   attempt.sub.FirstName,
-			LastName:    attempt.sub.LastName,
-			PhoneNumber: attempt.sub.PhoneNumber,
-			DeviceID:    body.DeviceID,
-		},
-		Authentication: nil,
-	}
-
-	if body.Authentication3DS != nil {
-		request.Authentication = &payments.Authentication3DS{
-			ECI:                          body.Authentication3DS.ECI,
-			XID:                          body.Authentication3DS.XID,
-			CAVV:                         body.Authentication3DS.CAVV,
-			ProtocolVersion:              body.Authentication3DS.ProtocolVersion,
-			DirectoryServerTransactionID: body.Authentication3DS.DirectoryServerTransactionID,
-		}
-	}
-
-	return request
-}
-
-// awaitConfirmation blocks new charges for the order while the outcome of this
-// one is unknown. The answer is PROCESSING even if the block cannot be stored:
-// telling the registrant to wait beats inviting a retry.
-func (s server) awaitConfirmation(
-	ctx context.Context,
-	logger *zerolog.Logger,
-	attempt payAttempt,
-) payOutcome {
-	pendingCtx, cancel := s.Cfg().LgCtx(context.WithoutCancel(ctx))
-	defer cancel()
-
-	if err := database.New(s.DB()).
-		SetPaymentPending(pendingCtx, attempt.order.ID); err != nil {
-		logger.Error().Err(err).
-			Msg("could not mark the payment as pending; a retry could charge the card twice")
-	}
-
-	return unconfirmed(payStatusProcessing, messageProcessing)
-}
-
-func (s server) finishPayment(
-	ctx context.Context,
-	logger *zerolog.Logger,
-	attempt payAttempt,
-	result payments.ChargeResult,
-) payOutcome {
-	recordCtx, cancel := s.Cfg().LgCtx(context.WithoutCancel(ctx))
-	defer cancel()
-
-	chargeLogger := logger.With().Str("charge", result.ChargeID).Logger()
-
-	record, err := s.recordOnlinePayment(
-		recordCtx,
-		&chargeLogger,
-		api.UUIDFromBytes(attempt.order.ID),
-		// Gateway.Charge succeeds only in the requested currency; the currency
-		// check is for the webhook.
-		onlineCharge{
-			id: result.ChargeID, amountCents: result.AmountCents,
-			currencyCode: attempt.order.CurrencyCode,
-		},
-	)
-	if err != nil {
-		chargeLogger.Error().
-			Err(err).
-			Msg("charge succeeded but recording failed")
-
-		return s.awaitConfirmation(ctx, logger, attempt)
-	}
-
-	return payOutcome{
-		response: payResponse{Status: payStatusPaid, Message: messagePaid},
-		notify:   record.notify,
-	}
 }

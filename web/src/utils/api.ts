@@ -14,11 +14,6 @@ type ApiRes<T> = {
   message: string;
 };
 
-export type PagedResponse<T> = {
-  total: number;
-  items: T[];
-};
-
 export const errorMessageMapping: Record<string, string> = {
   INVALID_LOGIN: "Correo o contraseña inválidos",
   BAD_REQUEST: "Datos del formulario inválidos, por favor revisa los campos",
@@ -33,6 +28,12 @@ export const errorMessageMapping: Record<string, string> = {
   NOT_FOUND: "El elemento solicitado no existe",
   CONFLICT:
     "No se puede realizar la acción en el estado actual. Actualiza la página e inténtalo de nuevo.",
+  CART_CHANGED:
+    "Los precios de tu inscripción cambiaron. Revisa el nuevo total y vuelve a intentarlo.",
+  SELECTION_CHANGED:
+    "Parte de tu selección ya no está disponible y la quitamos de tu inscripción. Revisa el nuevo total y vuelve a intentarlo.",
+  SELECTION_UNAVAILABLE:
+    "Tu selección ya no está disponible (moneda o sesiones). Elige otra y vuelve a intentarlo.",
   RATE_LIMIT:
     "Se excedió el límite de intentos, espera e inténtalo de nuevo más tarde",
 };
@@ -63,41 +64,59 @@ export function undefinedIfNotFound(err: unknown): undefined {
 export const errorText = (err: unknown): string =>
   err instanceof ApiError ? err.message : errorMessageMapping.UNEXPECTED;
 
-let onUnauthorized: (() => void) | undefined;
+/** A query value; a list is sent as one repeated key per item (`?status=A&status=B`). */
+export type Query = Record<string, string | string[]>;
 
-export function setUnauthorizedHandler(handler: (() => void) | undefined) {
-  onUnauthorized = handler;
+export function toSearchParams(query: Query = {}): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of [value].flat()) params.append(key, item);
+  }
+  return params;
 }
+
+/** The URL of an API path, also for links the browser follows itself (downloads). */
+export const apiUrl = (path: string, query?: Query) =>
+  `${BASE_URL}/${path}?${toSearchParams(query)}`;
+
+/** Dispatched on `window` when the API answers 401, so the session can check itself again. */
+export const UNAUTHORIZED_EVENT = "api:unauthorized";
+
+type RequestOptions = {
+  query?: Query;
+  body?: Record<string, unknown>;
+  headers?: Record<string, string>;
+};
 
 export async function request<T>(
   path: string,
   method: Method,
-  query?: Record<string, string>,
-  body?: Record<string, unknown>,
-  headers?: Record<string, string>,
+  options: RequestOptions = {},
 ): Promise<T> {
-  const options: RequestInit = {
+  const init: RequestInit = {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...headers,
+      ...options.headers,
     },
   };
 
-  if (body && [Method.POST, Method.PUT, Method.PATCH].includes(method)) {
-    options.body = JSON.stringify(body);
+  if (
+    options.body &&
+    [Method.POST, Method.PUT, Method.PATCH].includes(method)
+  ) {
+    init.body = JSON.stringify(options.body);
   }
-
-  const queryString = query ? new URLSearchParams(query).toString() : "";
-  const url = `${BASE_URL}/${path}?${queryString}`;
 
   let response: Response;
   try {
-    response = await fetch(url, options);
+    response = await fetch(apiUrl(path, options.query), init);
   } catch {
     throw new ApiError("UNEXPECTED");
   }
-  if (response.status === 401) onUnauthorized?.();
+  if (response.status === 401) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
 
   let data: ApiRes<T>;
   try {

@@ -2,8 +2,9 @@ package forms
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -30,18 +31,37 @@ func (s server) Create(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	var (
-		currencies []database.ListFormCurrenciesRow
-		newForm    database.Form
-	)
+	form, err := s.create(ctx, s.Logger(c), body)
+	if err != nil {
+		return createError(err)
+	}
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	return api.Success(c, form)
+}
+
+func createError(err error) error {
+	switch {
+	case errors.Is(err, ErrCurrencyInactive):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+func (s server) create(
+	ctx context.Context,
+	logger *slog.Logger,
+	body createRequest,
+) (formResponse, error) {
+	var out formResponse
+
+	err := api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		formID, err := uuid.NewV7()
 		if err != nil {
-			return api.Error(api.ErrorTypeUnexpected, err)
+			return fmt.Errorf("new form id: %w", err)
 		}
 
-		newForm, err = q.CreateForm(ctx, database.CreateFormParams{
+		newForm, err := q.CreateForm(ctx, database.CreateFormParams{
 			ID:                      formID[:],
 			Title:                   body.Title,
 			Description:             body.Description,
@@ -54,49 +74,27 @@ func (s server) Create(c fiber.Ctx) error {
 			DisableDonation:         body.DisableDonation,
 		})
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("create form: %w", err)
 		}
 
-		if err = addCurrencies(ctx, q, formID[:], body.Currencies); err != nil {
+		if err := addCurrencies(
+			ctx,
+			q,
+			formID[:],
+			body.Currencies,
+		); err != nil {
 			return err
 		}
 
-		currencies, err = q.ListFormCurrencies(ctx, formID[:])
+		currencies, err := q.ListFormCurrencies(ctx, formID[:])
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("list form %s currencies: %w", formID, err)
 		}
+
+		out = formResFromDB(newForm, currencies)
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
 
-	return api.Success(c, formResFromDB(newForm, currencies))
-}
-
-func addCurrencies(
-	ctx context.Context,
-	q *database.Queries,
-	formID []byte,
-	codes []string,
-) error {
-	for _, code := range codes {
-		if _, err := q.GetActiveCurrencyByCode(ctx, code); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return api.Error(api.ErrorTypeBadRequest, err)
-			}
-
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-
-		if err := q.AddFormCurrency(ctx, database.AddFormCurrencyParams{
-			FormID:       formID,
-			CurrencyCode: code,
-		}); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-	}
-
-	return nil
+	return out, err
 }

@@ -1,7 +1,13 @@
 service:
   host: "0.0.0.0"
   port: "3000"
-  concurrency: 2048
+  concurrency: 256
+  # Largest request body in bytes; Caddy's request_body max_size matches
+  body_limit: 4194304
+  # Above Caddy's 2-minute upstream keepalive, so Caddy closes idle connections first
+  idle_timeout: "3m"
+  # Memory budget of the sessions and rate-limit cache
+  cache_max_bytes: 33554432
   name: "dwb-courses"
   env: "example"
   hosts:
@@ -10,6 +16,8 @@ service:
 auth:
   cookie_max_age: "1h"
   cookie_name: "__Host-session"
+  # How often a session is rotated and its user's role re-read; a demoted or
+  # deleted user keeps access until then
   refresh_rate: "15m"
   rotation_grace: "30s"
   max_concurrent_hashes: 1
@@ -36,13 +44,20 @@ timeout:
 database:
   host: "/data/main.db"
   max_connections: 8
+  conn_max_lifetime: "30m"
+  conn_max_idle_time: "10m"
+  ping_timeout: "5s"
+  # How long a write waits for SQLite's lock
+  busy_timeout: "5s"
 
 default_user:
   name: "Admin"
   email: "admin@example.com"
 
 email:
-  from: "no-reply@caminodeldiamante.pe"
+  # zoho or smtp; only the picked provider's section below is required
+  provider: "zoho"
+  from: "registro@caminodeldiamante.pe"
   name: "[DWB] Camino Del Diamante Perú"
   reply: "contacto@caminodeldiamante.pe"
   link: "https://app.caminodeldiamante.pe"
@@ -55,39 +70,72 @@ email:
 templates:
   primary_color: "#A91E22"
   on_primary_color: "#F4F4F3"
-  admin_path: "/admin"
 
 zoho:
   base_url: "https://cpaas.zoho.com/v1.1"
-  # Required from env
-  api_key: ""
+  timeout: "10s"
+  # The API key comes only from the env: ZOHO_API_KEY
+
+smtp:
+  host: "smtp.example.com"
+  port: 587
+  # none (local Mailpit), starttls or tls
+  tls: "starttls"
+  # Optional: turns on PLAIN auth; the password is required from env: SMTP_PASSWORD
+  username: ""
+  timeout: "10s"
 
 culqi:
   base_url: "https://api.culqi.com/v2"
-  # Required from env
-  public_key: ""
-  secret_key: ""
-  rsa_id: ""
-  rsa_public_key: ""
+  # Scripts the SPA loads for the card form and the 3DS challenge
+  checkout_url: "https://js.culqi.com/checkout-js"
+  threeds_url: "https://3ds.culqi.com"
+  timeout: "10s"
+  # The keys come only from the env: CULQI_PUBLIC_KEY, CULQI_SECRET_KEY,
+  # CULQI_RSA_ID and CULQI_RSA_PUBLIC_KEY
 
 jobs:
-  delay_email_send: "1s"
-  delay_delete: "50ms"
-  ticker_duration: "15m"
+  scan_interval: "15m"
   timeout: "15m"
   max_fetch: 150
+  # Attempts of every email job; the reminder scans skip an order whose last one failed
   max_email_attempts: 7
+  # Wait after the first failed attempt, doubled after each one (15m, 30m, 1h ... 8h)
+  email_retry_base: "15m"
+  # How long running jobs get to finish at shutdown
+  soft_stop_timeout: "10s"
+  # An untouched draft gets its reminder after draft_idle and is deleted
+  # draft_idle after it, or given_up_draft_idle after its reminder was given up
+  draft_idle: "24h"
+  given_up_draft_idle: "48h"
+  # An owing order gets up to max_reminders, reminder_interval apart
+  reminder_interval: "336h"
+  max_reminders: 25
 
 rate_limit:
+  # Every limit counts requests over this window
+  window: "1m"
   global_ip: 300
   auth_email: 10
   auth_ip: 20
   public_form_ip: 120
   public_registration_ip: 120
   payment_ip: 10
-  payment_global: 120
   payment_config_ip: 120
-  webhook_global: 240
+  webhook_ip: 240
 
 registration:
   max_donation_cents: 1000000
+  # How long an online payment without an outcome (Culqi timed out) locks its order
+  payment_pending_window: 15m
+  # How long one online charge may take
+  charge_timeout: "12s"
+  # An order takes at most max_charge_attempts online payments per window
+  max_charge_attempts: 5
+  charge_attempt_window: "24h"
+  # The token key comes only from the env: REGISTRATION_TOKEN_KEY
+
+dashboard:
+  cache_ttl: "1m"
+  # How many forms one dashboard filter may select
+  max_form_ids: 50

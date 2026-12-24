@@ -1,4 +1,5 @@
-import { type Component, createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, Show } from "solid-js";
 import { IconChevronDown, IconChevronUp } from "~/components/icons";
 
 type Props = {
@@ -9,7 +10,7 @@ type Props = {
 };
 
 export const Accordion: Component<Props> = (props) => {
-  const [open, setOpen] = createSignal<boolean>(props.initialOpen ?? false);
+  const [open, setOpen] = createSignal(() => props.initialOpen ?? false);
 
   const toggle = () => {
     const val = !open();
@@ -23,13 +24,16 @@ export const Accordion: Component<Props> = (props) => {
         <button
           type="button"
           class="is-flex is-justify-content-space-between is-align-items-center is-clickable w-full"
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           onClick={toggle}
         >
           {props.title}
 
-          <Show when={open()} fallback={<IconChevronDown title="Expandir" />}>
-            <IconChevronUp title="Contraer" />
+          <Show
+            when={open()}
+            fallback={<IconChevronDown title="Expandir" decorative />}
+          >
+            <IconChevronUp title="Contraer" decorative />
           </Show>
         </button>
       </h2>

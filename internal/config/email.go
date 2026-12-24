@@ -6,27 +6,21 @@ import (
 	"dwb-courses/internal/mail"
 )
 
-// Mailer bundles the email sender and templating engine.
-type Mailer struct {
-	mail.Sender
-	*hermes.Hermes
-}
-
-// NewMailer builds the templating engine around the given email sender.
-func NewMailer(cfg *Config, sender mail.Sender) *Mailer {
-	return &Mailer{
-		Sender: sender,
-		Hermes: &hermes.Hermes{
-			Product: hermes.Product{
-				Name:        cfg.Email.Name,
-				Link:        cfg.Email.Link,
-				Logo:        cfg.Email.Header,
-				Copyright:   cfg.Email.Copyright,
-				TroubleText: cfg.Email.Troubleshoot,
-			},
-			Theme:              &hermes.Default{},
-			TextDirection:      hermes.TDLeftToRight,
-			DisableCSSInlining: false,
+// MailSettings are the email settings the mail templates use.
+func (c Config) MailSettings() mail.Settings {
+	return mail.Settings{
+		From:        c.Email.From,
+		Reply:       c.Email.Reply,
+		Greeting:    c.Email.Greeting,
+		Signature:   c.Email.Signature,
+		ButtonColor: c.Templates.PrimaryColor,
+		ButtonText:  c.Templates.OnPrimaryColor,
+		Product: hermes.Product{
+			Name:        c.Email.Name,
+			Link:        c.Email.Link,
+			Logo:        c.Email.Header,
+			Copyright:   c.Email.Copyright,
+			TroubleText: c.Email.Troubleshoot,
 		},
 	}
 }

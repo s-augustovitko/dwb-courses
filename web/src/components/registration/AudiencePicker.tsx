@@ -21,7 +21,7 @@ const COPY: Record<
   },
 };
 
-export const audienceLabel = (audience: Audience) => COPY[audience].title;
+const audienceLabel = (audience: Audience) => COPY[audience].title;
 
 export const AudiencePicker: Component<Props> = (props) => {
   const defaultCurrencyName = () =>
@@ -34,8 +34,7 @@ export const AudiencePicker: Component<Props> = (props) => {
           <div class="column is-4 is-flex">
             <button
               type="button"
-              class="box button is-fullwidth is-flex-direction-column p-5"
-              style={{ height: "auto", "white-space": "normal" }}
+              class="box button is-fullwidth is-flex-direction-column p-5 audience-choice"
               onClick={() => props.onPick(audience)}
             >
               <span class="title is-4">{audienceLabel(audience)}</span>
