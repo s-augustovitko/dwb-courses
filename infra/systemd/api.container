@@ -21,13 +21,14 @@ ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
 PodmanArgs={{ podman_args.api }}
-# The Host header must be one of service.hosts
-HealthCmd=wget -qO- --header "Host: {{ app_host }}" http://127.0.0.1:3000/api/v1/readyz
+# Host must be in service.hosts; wget -T because Debian's podman ignores HealthTimeout
+HealthCmd=wget -T 5 -qO- --header "Host: {{ app_host }}" http://127.0.0.1:3000/api/v1/readyz
 HealthInterval=10s
-HealthOnFailure=restart
-# start/restart wait for the first healthy check
+# kill: podman's in-place restart loses the published port and health timer
+HealthOnFailure=kill
+# start waits for the first healthy check
 Notify=healthy
-# Worker + connection drain, 15s each
+# Above Fiber's drain plus River's stop, each up to timeout.lg
 StopTimeout=40
 
 [Service]

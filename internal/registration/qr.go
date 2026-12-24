@@ -1,6 +1,9 @@
 package registration
 
 import (
+	"context"
+	"errors"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -17,20 +20,37 @@ func (s server) QR(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().SmCtx(c)
 	defer cancel()
 
-	row, err := orderByToken(ctx, database.New(s.DB()), params.Token)
+	response, err := s.qr(ctx, params.Token)
 	if err != nil {
+		return qrError(err)
+	}
+
+	return api.Success(c, response)
+}
+
+func qrError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotSubmitted):
+		return api.Error(api.ErrorTypeConflict, err)
+	default:
 		return err
+	}
+}
+
+func (s server) qr(ctx context.Context, token string) (submitResponse, error) {
+	row, err := orderByToken(ctx, database.New(s.DB()), token)
+	if err != nil {
+		return submitResponse{}, err
 	}
 
 	if row.Status == statusDraft {
-		return api.Error(api.ErrorTypeConflict, nil)
+		return submitResponse{}, ErrNotSubmitted
 	}
 
 	orderID := api.UUIDString(row.ID)
 
-	return api.Success(c,
-		submitResponse{
-			OrderID: orderID,
-			QRURL:   staffRegistrationURL(s.Cfg(), orderID),
-		})
+	return submitResponse{
+		OrderID: orderID,
+		QRURL:   staffRegistrationURL(s.Cfg(), orderID),
+	}, nil
 }

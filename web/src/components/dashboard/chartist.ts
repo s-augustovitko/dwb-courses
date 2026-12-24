@@ -1,10 +1,5 @@
-import {
-  type Accessor,
-  createEffect,
-  createSignal,
-  type JSX,
-  onCleanup,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Accessor, createEffect, createSignal } from "solid-js";
 import type { ChartColor } from "./pivot";
 
 const SERIES_LETTERS = "abcdefghij";
@@ -24,21 +19,20 @@ export const seriesColors = (colors: ChartColor[]): JSX.CSSProperties =>
     ]),
   );
 
-/** The container's width, kept in sync: Chartist measures it only once, which can be before the page lays it out. */
+/** Chartist measures its container only once, which can be before the page lays it out. */
 export function createContainerWidth(
   container: Accessor<HTMLElement | undefined>,
 ) {
   const [width, setWidth] = createSignal(0);
 
-  createEffect(() => {
-    const element = container();
+  createEffect(container, (element) => {
     if (!element) return;
 
     const observer = new ResizeObserver(([entry]) =>
       setWidth(Math.floor(entry.contentRect.width)),
     );
     observer.observe(element);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
   return width;

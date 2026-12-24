@@ -1,3 +1,8 @@
+# Caddy runs as non-root: it can't install its local CA into the container's trust store.
+{
+    skip_install_trust
+}
+
 dozzle.localhost:3000 {
     encode
 
@@ -6,15 +11,33 @@ dozzle.localhost:3000 {
     }
 }
 
+mail.localhost:3000 {
+    encode
+
+    reverse_proxy mailpit:8025
+}
+
+# The fake Culqi checkout scripts (local/culqi)
+culqi.localhost:3000 {
+    encode
+
+    reverse_proxy culqi:8080
+}
+
+# Container health check, as in infra/config/Caddyfile
+http://127.0.0.1:2020 {
+    bind 127.0.0.1
+    respond /healthz 200
+}
+
 web.localhost:3000 {
     encode
 
-    # Max Request body size
     request_body {
         max_size 4MiB
     }
 
-    # Dont serve hidden or dot files (but allow Vite's .vite/ dep cache)
+    # Blocks dot files, except Vite's dep cache under /node_modules/.vite/
     @hidden {
         path */.*
         not path /node_modules/*
@@ -31,8 +54,8 @@ web.localhost:3000 {
 
     header {
         # style-src allows 'unsafe-inline' because Vite's dev server injects CSS as inline <style> tags for HMR
-        # frame-ancestors is 'self': Culqi never frames our page, our page frames Culqi.
-        Content-Security-Policy "default-src 'self'; script-src 'self' https://js.culqi.com https://3ds.culqi.com https://checkout.culqi.com; frame-src https://*.culqi.com; connect-src 'self' https://*.culqi.com; img-src 'self' data: https://*.culqi.com; font-src 'self' https://*.culqi.com; style-src 'self' 'unsafe-inline' https://*.culqi.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+        # Only the fake Culqi scripts load locally (local/culqi)
+        Content-Security-Policy "default-src 'self'; script-src 'self' https://culqi.localhost:3000; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
         X-Content-Type-Options "nosniff"
         Referrer-Policy "no-referrer"
         Strict-Transport-Security "max-age=31536000; includeSubDomains"

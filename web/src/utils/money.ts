@@ -26,20 +26,19 @@ export function priceDisplay(
     .join(", ");
 }
 
-export function getPricesOrDefault(
+// Formisch has no record fields, so a price form keeps one amount per form currency, in order.
+
+/** The amount inputs of an item's prices (0.00 where a currency has none), one per currency. */
+export function priceInputs(
   currencies: CurrencyRef[],
   withPrices: WithPrices | null,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-
-  for (const currency of currencies) {
+): string[] {
+  return currencies.map((currency) => {
     const existing = withPrices?.prices.find(
       (p) => p.currencyCode === currency.code,
     );
-    out[currency.code] = centsToDecimal(existing?.amountCents ?? 0);
-  }
-
-  return out;
+    return centsToDecimal(existing?.amountCents ?? 0);
+  });
 }
 
 const DECIMAL_INPUT = /^\d{1,7}([.]\d{1,2})?$/;
@@ -65,14 +64,14 @@ export function sanitizeMoneyText(text: string): string {
     : wholeDigits;
 }
 
-/** One price per form currency, since the API replaces the whole list. */
-export function toPriceList(
-  prices: Record<string, string>,
+/** One price per form currency from the amount inputs, since the API replaces the whole list. */
+export function toPrices(
+  amounts: string[],
   currencies: CurrencyRef[],
 ): Price[] {
-  return currencies.map((currency) => ({
+  return currencies.map((currency, index) => ({
     currencyCode: currency.code,
-    amountCents: parseMoneyToCents(prices[currency.code] ?? "0") ?? 0,
+    amountCents: parseMoneyToCents(amounts[index] ?? "0") ?? 0,
   }));
 }
 

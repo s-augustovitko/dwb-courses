@@ -2,7 +2,7 @@ import { ApiError } from "~/utils";
 
 export type CardToken = { id: string; email: string };
 
-/** The cardholder authentication result forwarded to the server; xid and the directory server id do not exist on every 3DS version. */
+/** xid and the directory server id do not exist on every 3DS version. */
 export type ThreeDSParameters = {
   eci: string;
   cavv: string;
@@ -24,7 +24,7 @@ export type AuthenticationRequest = {
   email: string;
 };
 
-/** What the UI needs from a payment provider; nothing outside payments/ may touch a provider's globals. */
+/** Nothing outside payments/ may touch a provider's globals. */
 export interface PaymentProvider {
   prepare(signal: AbortSignal): Promise<string>;
   collectCard(

@@ -1,5 +1,5 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import { Modal, ModalFooter, Select } from "~/components/global";
 import { type Role, roleMap, roleOptions, type User } from "~/models";
@@ -8,7 +8,7 @@ type Props = {
   open: boolean;
   user: User | null;
   onClose: () => void;
-  onSubmit: (values: UpdateUserRoleSchema) => void;
+  onSubmit: (values: UpdateUserRoleSchema) => Promise<void> | void;
 };
 
 const updateUserRoleSchema = v.object({
@@ -17,37 +17,49 @@ const updateUserRoleSchema = v.object({
 
 export type UpdateUserRoleSchema = v.InferOutput<typeof updateUserRoleSchema>;
 
-export const UpdateRoleModal: Component<Props> = (props) => {
-  const [form, { Form, Field }] = createForm<UpdateUserRoleSchema>({
-    validate: valiForm(updateUserRoleSchema),
-    validateOn: "change",
-    initialValues: { role: "READER" },
-  });
+const initialInput = (user: User | null): UpdateUserRoleSchema => ({
+  role: user?.role ?? "READER",
+});
 
-  createEffect(() => {
-    if (props.open) {
-      reset(form, { initialValues: { role: props.user?.role ?? "READER" } });
-    }
-  });
+export const UpdateRoleModal: Component<Props> = (props) => (
+  <Show when={props.open}>
+    <UpdateRoleForm {...props} />
+  </Show>
+);
+
+const UpdateRoleForm: Component<Props> = (props) => {
+  // Every opening starts from the role of the user being edited.
+  const form = createMemo(() =>
+    createForm({
+      schema: updateUserRoleSchema,
+      initialInput: initialInput(props.user),
+      validate: "change",
+    }),
+  );
 
   return (
-    <Form
-      onSubmit={(values) =>
-        props.onSubmit(v.parse(updateUserRoleSchema, values))
-      }
-    >
+    <Form of={form()} onSubmit={(output) => props.onSubmit(output)}>
       <Modal
-        open={props.open}
+        open
         title={`Editar rol de ${props.user?.name ?? ""}`}
         onClose={props.onClose}
-        footer={<ModalFooter submitLabel="Guardar" onCancel={props.onClose} />}
+        loading={form().isSubmitting}
+        footer={
+          <ModalFooter
+            submitLabel="Guardar"
+            loading={form().isSubmitting}
+            onCancel={props.onClose}
+          />
+        }
       >
-        <Field name="role">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["role"]}>
+          {(field) => (
             <Select
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Rol"
               options={roleOptions}

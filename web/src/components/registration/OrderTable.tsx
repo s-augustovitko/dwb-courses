@@ -1,12 +1,11 @@
 import { type Component, For, Show } from "solid-js";
-import { HintIcon } from "~/components/global";
-import { IconTrash } from "~/components/icons";
+import { HintIcon, RemoveButton } from "~/components/global";
 import type { Cart, CartLine } from "~/models";
 import { formatCents } from "~/utils";
 import { discountTitle, sumCents } from "./pricing";
 
 /** A discount is a saving for the person (green), a refund is money given back (red). */
-export type Minus = "discount" | "refund";
+type Minus = "discount" | "refund";
 
 export const Amount: Component<{
   cents: number;
@@ -14,11 +13,13 @@ export const Amount: Component<{
   minus?: Minus;
 }> = (props) => (
   <td
-    class="has-text-right no-wrap"
-    classList={{
-      "has-text-success": props.minus === "discount",
-      "has-text-danger": props.minus === "refund",
-    }}
+    class={[
+      "has-text-right no-wrap",
+      {
+        "has-text-success-on-scheme": props.minus === "discount",
+        "has-text-danger": props.minus === "refund",
+      },
+    ]}
   >
     {props.minus ? "- " : ""}
     {formatCents(props.currency, props.cents)}
@@ -34,34 +35,32 @@ const LineRows: Component<{
 }> = (props) => (
   <Show when={props.lines.length > 0}>
     <tr>
-      <th colSpan={3} class="has-background-light is-size-7">
+      <th colspan={3} class="has-background-light is-size-7">
         {props.title}
       </th>
     </tr>
 
-    <For each={props.lines}>
+    <For each={props.lines} keyed={(line) => line.lineId}>
       {(line) => (
         <tr>
           <td class="wrap-anywhere">
             <span class="icon-text">
-              <span>{discountTitle(line)}</span>
-              <HintIcon hint={line.hintText} />
+              <span>{discountTitle(line())}</span>
+              <HintIcon hint={line().hintText} />
             </span>
           </td>
           <Amount
-            cents={line.amountCents}
+            cents={line().amountCents}
             currency={props.currency}
             minus={props.minus}
           />
           <td class="has-text-right">
-            <Show when={props.onRemove && line.manual}>
-              <button
-                type="button"
-                aria-label={`Quitar ${line.name}`}
-                onClick={() => props.onRemove?.(line)}
-              >
-                <IconTrash title="Quitar" class="has-text-danger" />
-              </button>
+            <Show when={props.onRemove && line().manual}>
+              <RemoveButton
+                verb="Quitar"
+                name={line().name}
+                onClick={() => props.onRemove?.(line())}
+              />
             </Show>
           </td>
         </tr>
@@ -124,7 +123,7 @@ export const OrderTable: Component<{
         </Show>
         <Show when={props.order.donationCents > 0}>
           <tr>
-            <th colSpan={3} class="has-background-light is-size-7">
+            <th colspan={3} class="has-background-light is-size-7">
               Donación
             </th>
           </tr>
@@ -147,11 +146,11 @@ export const OrderTable: Component<{
       </tbody>
       <tfoot>
         <tr>
-          <th>{props.totalLabel ?? "Total"}</th>
-          <th class="has-text-right no-wrap">
+          <th scope="row">{props.totalLabel ?? "Total"}</th>
+          <td class="has-text-right no-wrap has-text-weight-bold">
             {formatCents(props.order.currencyCode, props.order.totalCents)}
-          </th>
-          <th />
+          </td>
+          <td />
         </tr>
         <Show when={props.paidCents}>
           {(paid) => (
@@ -162,14 +161,14 @@ export const OrderTable: Component<{
                 <td />
               </tr>
               <tr>
-                <th>Saldo pendiente</th>
-                <th class="has-text-right no-wrap">
+                <th scope="row">Saldo pendiente</th>
+                <td class="has-text-right no-wrap has-text-weight-bold">
                   {formatCents(
                     props.order.currencyCode,
                     props.order.totalCents - paid(),
                   )}
-                </th>
-                <th />
+                </td>
+                <td />
               </tr>
             </>
           )}

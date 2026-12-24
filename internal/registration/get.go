@@ -1,6 +1,8 @@
 package registration
 
 import (
+	"context"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -17,22 +19,31 @@ func (s server) Get(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	q := database.New(s.DB())
-
-	row, err := orderByToken(ctx, q, params.Token)
-	if err != nil {
-		return err
-	}
-
-	sub, form, err := loadSubmissionAndForm(ctx, q, row)
-	if err != nil {
-		return err
-	}
-
-	cart, err := buildCart(ctx, q, row, sub, form)
+	cart, err := s.get(ctx, params.Token)
 	if err != nil {
 		return err
 	}
 
 	return api.Success(c, cart)
+}
+
+func (s server) get(ctx context.Context, token string) (cartResponse, error) {
+	q := database.New(s.DB())
+
+	row, err := orderByToken(ctx, q, token)
+	if err != nil {
+		return cartResponse{}, err
+	}
+
+	sub, form, err := loadSubmissionAndForm(ctx, q, row)
+	if err != nil {
+		return cartResponse{}, err
+	}
+
+	return buildCart(
+		ctx,
+		q,
+		orderRecords{order: row, sub: sub, form: form},
+		s.pendingWindow(),
+	)
 }

@@ -3,7 +3,7 @@ import type { FormListItem } from "~/models";
 import { Method, request } from "~/utils";
 
 const fetchForms = (enabled: "true" | "false") =>
-  request<FormListItem[]>("form", Method.GET, { enabled });
+  request<FormListItem[]>("form", Method.GET, { query: { enabled } });
 
 // Registrations outlive their form being disabled, so offer both: active first.
 export const fetchAllForms = () =>

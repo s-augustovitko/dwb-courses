@@ -1,22 +1,20 @@
 networks:
   dwb:
-    driver: bridge
 
 services:
   web:
     build:
       context: ../web
       dockerfile: ../local/Dockerfile.web
+    # Maps the host user to uid 1000 (the images' USER), so bind-mounted data stays writable.
+    userns_mode: keep-id
     security_opt:
       - label=disable
     oom_score_adj: 200
     working_dir: /app
     environment:
-      ENV_HOST: 0.0.0.0
-      ENV_PORT: 3000
       NODE_OPTIONS: "--max-old-space-size=256"
     volumes:
-      # App
       - ../web/public:/app/public:ro
       - ../web/src:/app/src:ro
       - ../web/index.html:/app/index.html:ro
@@ -24,7 +22,8 @@ services:
     networks:
       - dwb
     healthcheck:
-      test: "wget --spider --quiet http://127.0.0.1:3000"
+      # The Debian bun image (the Solid compiler has no musl build) ships no wget.
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000'); process.exit(r.ok ? 0 : 1)"]
       start_period: 10s
       interval: 10s
       timeout: 5s
@@ -34,27 +33,33 @@ services:
     build:
       context: ../
       dockerfile: local/Dockerfile.server
+    userns_mode: keep-id
     security_opt:
       - label=disable
     oom_score_adj: 200
     working_dir: /app
-    env_file: ../.local.env
+    env_file: ../env/local.env
     environment:
       GOMEMLIMIT: 430MiB
       GOMAXPROCS: 2
       CGO_ENABLED: 1
     volumes:
-      # DB
       - ./db_data:/data
-      # App
       - ../cmd:/app/cmd:ro
       - ../config:/app/config:ro
       - ../internal:/app/internal:ro
-      # Go mod
+      - ../infra/migrations:/app/infra/migrations:ro
       - ../go.mod:/app/go.mod:ro
       - ../go.sum:/app/go.sum:ro
-      # .air.toml
+      # .air.toml and the version it builds with
       - ./.air.toml:/app/.air.toml:ro
+      - ../VERSION:/app/VERSION:ro
+    depends_on:
+      # The first admin's welcome email is sent at startup
+      mailpit:
+        condition: service_healthy
+      culqi:
+        condition: service_healthy
     restart: always
     networks:
       - dwb
@@ -66,30 +71,32 @@ services:
       retries: 5
       
   caddy:
-    image: docker.io/library/caddy:2-alpine
+    image: docker.io/library/caddy:2.11.9-alpine
+    user: "1000:1000"
+    userns_mode: keep-id
     security_opt:
       - label=disable
     oom_score_adj: 200
     ports:
       - "3000:3000"
     volumes:
-      # Caddyfile
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Config & Data
       - ./caddy_data:/data
       - ./caddy_config:/config
     restart: always
     networks:
       - dwb
     healthcheck:
-      test: "wget --spider --quiet --header \"Host: web.localhost:3000\" https://web.localhost:3000/api/v1/readyz"
+      test: "wget --spider --quiet http://127.0.0.1:2020/healthz"
       start_period: 10s
       interval: 10s
       timeout: 5s
       retries: 5
 
   dozzle:
-    image: docker.io/amir20/dozzle:latest
+    image: docker.io/amir20/dozzle:v11.6.3
+    user: "1000:1000"
+    userns_mode: keep-id
     security_opt:
       - label=disable
     oom_score_adj: 200
@@ -98,9 +105,7 @@ services:
       DOZZLE_ENABLE_SHELL: true
       DOZZLE_NO_ANALYTICS: true
     volumes:
-      # Runtime
       - ${XDG_RUNTIME_DIR:-/run/user/1000}/podman/podman.sock:/var/run/docker.sock:ro
-      # Data
       - ./dozzle_data:/data
     restart: always
     networks:
@@ -111,4 +116,40 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-          
+
+  # Catches every local email; its UI is https://mail.localhost:3000 (through Caddy)
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.35.1
+    user: "1000:1000"
+    security_opt:
+      - label=disable
+    oom_score_adj: 200
+    restart: always
+    networks:
+      - dwb
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Stands in for the Culqi API and checkout scripts (local/culqi), 3DS included
+  culqi:
+    image: docker.io/wiremock/wiremock:3.13.3-alpine
+    user: "1000:1000"
+    userns_mode: keep-id
+    security_opt:
+      - label=disable
+    oom_score_adj: 200
+    volumes:
+      - ./culqi:/home/wiremock:ro
+    restart: always
+    networks:
+      - dwb
+    healthcheck:
+      test: "wget --spider --quiet http://127.0.0.1:8080/__admin/health"
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 5

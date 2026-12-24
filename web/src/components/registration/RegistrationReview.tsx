@@ -64,18 +64,22 @@ export const RegistrationReview: Component<Props> = (props) => {
 
       <div class="box">
         <h3 class="title is-5">Tus datos</h3>
-        <table class="table is-fullwidth">
-          <tbody>
-            <For each={personRows(props.form, props.person)}>
-              {([label, value]) => (
-                <tr>
-                  <th class="has-text-weight-semibold">{label}</th>
-                  <td class="wrap-anywhere">{value}</td>
-                </tr>
-              )}
-            </For>
-          </tbody>
-        </table>
+        <div class="table-container">
+          <table class="table is-fullwidth">
+            <tbody>
+              <For each={personRows(props.form, props.person)}>
+                {([label, value]) => (
+                  <tr>
+                    <th class="has-text-weight-semibold" scope="row">
+                      {label}
+                    </th>
+                    <td class="wrap-anywhere">{value}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>
 
         <h3 class="title is-5 mt-5">Tu selección</h3>
         <p class="mb-3">

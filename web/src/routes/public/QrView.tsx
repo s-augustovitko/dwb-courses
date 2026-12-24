@@ -1,9 +1,9 @@
-import { A, useParams } from "@solidjs/router";
+import { useParams } from "@solidjs/router";
 import QRCode from "qrcode";
 import {
   type Component,
   createEffect,
-  createResource,
+  createMemo,
   createSignal,
   Match,
   Show,
@@ -12,15 +12,14 @@ import {
 import { BackButton } from "~/components/layout";
 import {
   cartBalance,
-  cartPath,
   cartSettled,
   fetchCart,
+  fetchQr,
   PaymentPendingNotice,
 } from "~/components/registration";
-import type { SubmitRegistrationResponse } from "~/models";
-import { formatCents, Method, request, undefinedIfNotFound } from "~/utils";
+import { formatCents, undefinedIfNotFound, usePageTitle } from "~/utils";
 
-const QR_SIZE_PX = 256;
+const QR_SIZE_PX = 256; // keep in sync with .qr-canvas in index.css
 const LOGO_URL = "/dwb-logo.webp";
 const LOGO_RATIO = 0.2; // level H recovers 30% of the code, so a 20% wide logo stays scannable
 const LOGO_PAD_PX = 6;
@@ -40,8 +39,6 @@ async function drawQr(canvas: HTMLCanvasElement, content: string) {
     width: QR_SIZE_PX * scale,
     errorCorrectionLevel: "H",
   });
-  canvas.style.width = `${QR_SIZE_PX}px`;
-  canvas.style.height = `${QR_SIZE_PX}px`;
 
   const context = canvas.getContext("2d");
   const logo = await loadImage(LOGO_URL).catch(() => null);
@@ -60,30 +57,43 @@ async function drawQr(canvas: HTMLCanvasElement, content: string) {
   context.drawImage(logo, offset, offset, size, size);
 }
 
+const QrCanvas: Component<{ url: string }> = (props) => {
+  const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
+  const [failed, setFailed] = createSignal(false);
+  createEffect(
+    () => ({ element: canvas(), url: props.url }),
+    ({ element, url }) => {
+      if (element) drawQr(element, url).catch(() => setFailed(true));
+    },
+  );
+
+  return (
+    <Show
+      when={!failed()}
+      fallback={
+        <p class="has-text-danger" role="alert">
+          No se pudo mostrar el código QR. Recarga la página.
+        </p>
+      }
+    >
+      <canvas
+        class="qr-canvas"
+        ref={(element) => setCanvas(element)}
+        role="img"
+        aria-label="Código QR de tu inscripción"
+      />
+    </Show>
+  );
+};
+
 const PublicQrView: Component = () => {
   const params = useParams<{ token: string }>();
+  usePageTitle(() => "Tu código QR");
 
-  const [qr] = createResource(
-    () => params.token,
-    (token) =>
-      request<SubmitRegistrationResponse>(
-        cartPath(token, "/qr"),
-        Method.GET,
-      ).catch(undefinedIfNotFound),
+  const qr = createMemo(() => fetchQr(params.token).catch(undefinedIfNotFound));
+  const cart = createMemo(() =>
+    fetchCart(params.token).catch(undefinedIfNotFound),
   );
-  const [cart] = createResource(
-    () => params.token,
-    (token) => fetchCart(token).catch(undefinedIfNotFound),
-  );
-
-  const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
-  createEffect(() => {
-    const element = canvas();
-    const url = qr()?.qrUrl;
-    if (element && url) {
-      drawQr(element, url).catch(() => undefined);
-    }
-  });
 
   return (
     <div>
@@ -95,46 +105,48 @@ const PublicQrView: Component = () => {
           fallback={
             <p>
               No encontramos tu inscripción confirmada. Revisa el enlace o abre{" "}
-              <A href={`/registrations/${params.token}`}>tu carrito</A>.
+              <a href={`/registrations/${params.token}`}>tu carrito</a>.
             </p>
           }
         >
-          <h1 class="title">Tu inscripción está confirmada</h1>
-          <p class="subtitle">Aquí está tu código QR</p>
-          <canvas
-            ref={setCanvas}
-            role="img"
-            aria-label="Código QR de tu inscripción"
-          />
+          {(confirmed) => (
+            <>
+              <h1 class="title">Tu inscripción está confirmada</h1>
+              <p class="subtitle">Aquí está tu código QR</p>
+              <QrCanvas url={confirmed().qrUrl} />
 
-          <Show when={cart()}>
-            {(current) => (
-              <Switch
-                fallback={
-                  <>
-                    <p class="mt-4">Muestra este código al pagar en persona.</p>
-                    <p class="title is-4 mt-2">
-                      Saldo:{" "}
-                      {formatCents(
-                        current().currencyCode,
-                        cartBalance(current()),
-                      )}
-                    </p>
-                  </>
-                }
-              >
-                <Match when={cartSettled(current())}>
-                  <p class="mt-4">
-                    Pago recibido. Muestra este código en el ingreso para
-                    validar tu inscripción.
-                  </p>
-                </Match>
-                <Match when={current().paymentPending}>
-                  <PaymentPendingNotice cart={current()} />
-                </Match>
-              </Switch>
-            )}
-          </Show>
+              <Show when={cart()}>
+                {(current) => (
+                  <Switch
+                    fallback={
+                      <>
+                        <p class="mt-4">
+                          Muestra este código al pagar en persona.
+                        </p>
+                        <p class="title is-4 mt-2">
+                          Saldo:{" "}
+                          {formatCents(
+                            current().currencyCode,
+                            cartBalance(current()),
+                          )}
+                        </p>
+                      </>
+                    }
+                  >
+                    <Match when={cartSettled(current())}>
+                      <p class="mt-4">
+                        Pago recibido. Muestra este código en el ingreso para
+                        validar tu inscripción.
+                      </p>
+                    </Match>
+                    <Match when={current().paymentPending}>
+                      <PaymentPendingNotice cart={current()} />
+                    </Match>
+                  </Switch>
+                )}
+              </Show>
+            </>
+          )}
         </Show>
       </div>
     </div>

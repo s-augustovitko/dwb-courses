@@ -1,11 +1,12 @@
 package auth
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"hash/fnv"
+	"fmt"
 	"slices"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -18,19 +19,7 @@ import (
 const (
 	sessionKey         = "user_session"
 	sessionTokenLength = 64
-	rotateLockShards   = 64
 )
-
-// rotateLocks serializes rotation per token shard so concurrent requests with
-// the same cookie cannot each mint a token, without blocking other sessions.
-var rotateLocks [rotateLockShards]sync.Mutex
-
-func rotateLockFor(token string) *sync.Mutex {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(token))
-
-	return &rotateLocks[h.Sum32()%rotateLockShards]
-}
 
 var validRoles = []Role{RoleReader, RoleWriter, RoleAdmin}
 
@@ -82,7 +71,8 @@ type UserSession struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UserAgent string    `json:"userAgent"`
 	IP        string    `json:"ip"`
-	Rotated   bool      `json:"rotated"`
+	// ReplacedBy is the token a rotation replaced this session with.
+	ReplacedBy string `json:"replacedBy"`
 }
 
 // GetSessionLocals returns the session stored in fiber locals.
@@ -92,33 +82,86 @@ func GetSessionLocals(c fiber.Ctx) (UserSession, bool) {
 	return session, ok
 }
 
+// StartSession starts a session for the user under a new cookie token,
+// revoking the cookie's old one.
+func StartSession(
+	c fiber.Ctx,
+	srv api.Server,
+	userID uuid.UUID,
+	role Role,
+) error {
+	session := UserSession{
+		UserID:     userID,
+		Role:       role,
+		CreatedAt:  api.Now(),
+		UserAgent:  c.UserAgent(),
+		IP:         c.IP(),
+		ReplacedBy: "",
+	}
+
+	if err := revokeSession(c, srv); err != nil {
+		return fmt.Errorf("revoke old session: %w", err)
+	}
+
+	_, err := session.storeWithNewToken(c, srv)
+
+	return err
+}
+
 func setSessionLocals(c fiber.Ctx, sess UserSession) {
 	c.Locals(sessionKey, sess)
 }
 
+// sessionCookie returns the cookie's session token, or "" when it is missing
+// or not shaped like one storeWithNewToken generates.
+func sessionCookie(c fiber.Ctx, srv api.Server) string {
+	token := c.Cookies(srv.Cfg().Auth.CookieName)
+	if len(token) != base64.RawURLEncoding.EncodedLen(sessionTokenLength) {
+		return ""
+	}
+
+	if _, err := base64.RawURLEncoding.DecodeString(token); err != nil {
+		return ""
+	}
+
+	return strings.Clone(token)
+}
+
 func getSessionCookie(c fiber.Ctx, srv api.Server) (UserSession, error) {
-	token := utils.CopyString(c.Cookies(srv.Cfg().Auth.CookieName))
+	token := sessionCookie(c, srv)
 	if token == "" {
-		return UserSession{}, errors.New("empty session token")
+		return UserSession{}, fmt.Errorf(
+			"%w: missing or malformed session token",
+			ErrUnauthorized,
+		)
 	}
 
 	rawUserData, err := srv.Storage().Get(tokenKey(token))
-	if err != nil || rawUserData == nil {
-		return UserSession{}, errors.New("did not find valid session")
+	if err != nil {
+		return UserSession{}, fmt.Errorf("load session: %w", err)
+	}
+
+	if rawUserData == nil {
+		return UserSession{}, fmt.Errorf(
+			"%w: session not found",
+			ErrUnauthorized,
+		)
 	}
 
 	var session UserSession
-
-	err = json.Unmarshal(rawUserData, &session)
-	if err != nil {
-		return UserSession{}, err
+	if err := json.Unmarshal(rawUserData, &session); err != nil {
+		// An unreadable session is not a valid one; the user logs in again.
+		return UserSession{}, fmt.Errorf(
+			"%w: decode session: %w",
+			ErrUnauthorized,
+			err,
+		)
 	}
 
 	return session, nil
 }
 
-// isValid checks the IP and UserAgent.
-// Does NOT check createdAt.
+// isValid checks the IP and user agent, not the session's age.
 func (sess UserSession) isValid(c fiber.Ctx) bool {
 	if c.UserAgent() != sess.UserAgent {
 		return false
@@ -132,50 +175,57 @@ func (sess UserSession) isValid(c fiber.Ctx) bool {
 }
 
 func (sess UserSession) needsRefresh(refreshRate time.Duration) bool {
-	return !sess.Rotated && api.Now().After(sess.CreatedAt.Add(refreshRate))
-}
-
-// save starts the session under a new token, revoking the cookie's old one.
-func (sess UserSession) save(c fiber.Ctx, srv api.Server) error {
-	_ = revokeSession(c, srv)
-
-	return sess.storeWithNewToken(c, srv)
+	return sess.ReplacedBy == "" &&
+		api.Now().After(sess.CreatedAt.Add(refreshRate))
 }
 
 func (sess UserSession) rotate(c fiber.Ctx, srv api.Server) error {
-	oldToken := utils.CopyString(c.Cookies(srv.Cfg().Auth.CookieName))
+	oldToken := sessionCookie(c, srv)
 
-	lock := rotateLockFor(oldToken)
-	lock.Lock()
-	defer lock.Unlock()
+	// Concurrent requests with the same cookie must not each mint a token.
+	defer srv.SessionLocks().Lock(oldToken)()
 
 	stored, err := getSessionCookie(c, srv)
-	if err == nil && stored.Rotated {
+	if err != nil {
+		return fmt.Errorf("reload session: %w", err)
+	}
+
+	if stored.ReplacedBy != "" {
 		return nil
 	}
 
-	if err := sess.storeWithNewToken(c, srv); err != nil {
-		return err
-	}
-
-	sess.Rotated = true
-
-	sessionData, err := json.Marshal(sess)
+	newToken, err := sess.storeWithNewToken(c, srv)
 	if err != nil {
 		return err
 	}
 
-	return srv.Storage().
+	sess.ReplacedBy = newToken
+
+	sessionData, err := json.Marshal(sess)
+	if err != nil {
+		return fmt.Errorf("encode session: %w", err)
+	}
+
+	err = srv.Storage().
 		Set(tokenKey(oldToken), sessionData, srv.Cfg().Auth.RotationGrace)
+	if err != nil {
+		return fmt.Errorf("store rotated session: %w", err)
+	}
+
+	return nil
 }
 
-func (sess UserSession) storeWithNewToken(c fiber.Ctx, srv api.Server) error {
+// storeWithNewToken stores the session under a new token, set as the cookie.
+func (sess UserSession) storeWithNewToken(
+	c fiber.Ctx,
+	srv api.Server,
+) (string, error) {
 	name := srv.Cfg().Auth.CookieName
 	token := utils.GenerateSecureToken(sessionTokenLength)
 	maxAge := srv.Cfg().Auth.CookieMaxAge
 
 	c.Cookie(
-		//exhaustruct:ignore
+		//exhaustruct:ignore // Fiber cookie defaults wanted
 		&fiber.Cookie{
 			Name:     name,
 			Value:    token,
@@ -188,33 +238,33 @@ func (sess UserSession) storeWithNewToken(c fiber.Ctx, srv api.Server) error {
 
 	sessionData, err := json.Marshal(sess)
 	if err != nil {
-		return err
+		return "", fmt.Errorf("encode session: %w", err)
 	}
 
 	if err := srv.Storage().
 		Set(tokenKey(token), sessionData, maxAge); err != nil {
-		return err
+		return "", fmt.Errorf("store session: %w", err)
 	}
 
-	return nil
+	return token, nil
 }
 
-// revokeSession deletes the user session from cookies, storage and locals.
-// Skips if no session currently exists.
+// revokeSession clears the session, if any, from cookie, storage and locals.
 func revokeSession(c fiber.Ctx, srv api.Server) error {
-	token := utils.CopyString(c.Cookies(srv.Cfg().Auth.CookieName))
-	if token == "" {
+	name := srv.Cfg().Auth.CookieName
+	if c.Cookies(name) == "" {
 		return nil
 	}
 
-	err := srv.Storage().Delete(tokenKey(token))
-	if err != nil {
-		return err
+	// A malformed token was never stored; only its cookie is cleared.
+	if token := sessionCookie(c, srv); token != "" {
+		if err := deleteSession(c, srv, token); err != nil {
+			return fmt.Errorf("delete session: %w", err)
+		}
 	}
 
-	name := srv.Cfg().Auth.CookieName
 	c.Cookie(
-		//exhaustruct:ignore
+		//exhaustruct:ignore // Fiber cookie defaults wanted
 		&fiber.Cookie{
 			Name:     name,
 			Path:     "/",
@@ -227,6 +277,26 @@ func revokeSession(c fiber.Ctx, srv api.Server) error {
 	c.ClearCookie(name)
 
 	return nil
+}
+
+// deleteSession deletes the cookie's session and the one that replaced it.
+func deleteSession(c fiber.Ctx, srv api.Server, token string) error {
+	// Wait for a rotation in progress, or its new session would survive.
+	defer srv.SessionLocks().Lock(token)()
+
+	session, err := getSessionCookie(c, srv)
+	if err != nil && !errors.Is(err, ErrUnauthorized) {
+		return err
+	}
+
+	if session.ReplacedBy != "" {
+		err := srv.Storage().Delete(tokenKey(session.ReplacedBy))
+		if err != nil {
+			return fmt.Errorf("delete the new session: %w", err)
+		}
+	}
+
+	return srv.Storage().Delete(tokenKey(token))
 }
 
 func tokenKey(token string) string {

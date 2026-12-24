@@ -1,6 +1,10 @@
 package forms
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/gofiber/fiber/v3"
@@ -25,10 +29,33 @@ func (s server) RemoveCurrency(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	if err := s.removeCurrency(ctx, s.Logger(c), params); err != nil {
+		return removeCurrencyError(err)
+	}
+
+	return api.Success(c, true)
+}
+
+func removeCurrencyError(err error) error {
+	switch {
+	case errors.Is(err, ErrCurrencyNotOffered):
+		return api.Error(api.ErrorTypeNotFound, err)
+	case errors.Is(err, ErrLastCurrency):
+		return api.Error(api.ErrorTypeConflict, err)
+	default:
+		return err
+	}
+}
+
+func (s server) removeCurrency(
+	ctx context.Context,
+	logger *slog.Logger,
+	params removeCurrencyRequest,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		offered, err := q.ListFormCurrencies(ctx, params.ID[:])
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("list form %s currencies: %w", params.ID, err)
 		}
 
 		isOffered := slices.ContainsFunc(
@@ -38,25 +65,25 @@ func (s server) RemoveCurrency(c fiber.Ctx) error {
 			},
 		)
 		if !isOffered {
-			return api.Error(api.ErrorTypeNotFound, nil)
+			return fmt.Errorf("form %s: %w", params.ID, ErrCurrencyNotOffered)
 		}
 
 		if len(offered) == 1 {
-			return api.Error(api.ErrorTypeConflict, nil)
+			return fmt.Errorf("form %s: %w", params.ID, ErrLastCurrency)
 		}
 
 		if err := q.RemoveFormCurrency(ctx, database.RemoveFormCurrencyParams{
 			FormID:       params.ID[:],
 			CurrencyCode: params.Code,
 		}); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf(
+				"remove currency %s from form %s: %w",
+				params.Code,
+				params.ID,
+				err,
+			)
 		}
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	return api.Success(c, true)
 }

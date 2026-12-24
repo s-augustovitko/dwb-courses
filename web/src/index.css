@@ -20,6 +20,8 @@
   --bulma-link-h: 358deg;
   --bulma-link-s: 70%;
   --bulma-link-l: 39%;
+  /* Link text on white; Bulma's default (58%) is too light for this red. */
+  --bulma-link-on-scheme-l: 39%;
 
   /* Info (#1EA891 - Teal) */
   --bulma-info-h: 202deg;
@@ -30,6 +32,8 @@
   --bulma-text-h: 0deg;
   --bulma-text-s: 3%;
   --bulma-text-l: 17%;
+  /* Weak text keeps 4.5:1 on white and on light backgrounds. */
+  --bulma-text-weak-l: 42%;
 
   /* Focus (Green) */
   --bulma-focus-h: 155deg;
@@ -37,15 +41,50 @@
   --bulma-focus-l: 29%;
 }
 
+/* Bulma's placeholder (30% alpha) fails contrast; it takes the weak text color instead. */
+.input,
+.textarea {
+  --bulma-input-placeholder-color: var(--bulma-text-weak);
+}
+
+/* Room on the right for the toast's close button, which Bulma places over the text. */
+.toast-container .notification {
+  --bulma-notification-padding: 1.375em 3rem 1.375em 1.5em;
+}
+
+/* A busy button (BusyButton) looks like Bulma's disabled one but keeps its focus. */
+.button[aria-disabled="true"] {
+  background-color: var(--bulma-button-disabled-background-color);
+  border-color: var(--bulma-button-disabled-border-color);
+  box-shadow: var(--bulma-button-disabled-shadow);
+  opacity: var(--bulma-button-disabled-opacity);
+  cursor: not-allowed;
+}
+
+/* Off screen until focused with the keyboard. */
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 60;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
 .section-content {
   min-height: 70vh;
 }
 
+/* Spans the screen up to the container's width, so toasts never squeeze on a phone. */
 .toast-container {
   position: fixed;
   top: 1rem;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  padding: 0 1rem;
   z-index: 50;
 }
 
@@ -61,8 +100,32 @@
   white-space: nowrap;
 }
 
+/* A Bulma button sized to its wrapped title and description. */
+.audience-choice {
+  height: auto;
+  white-space: normal;
+}
+
 .keep-line-breaks {
   white-space: pre-line;
+}
+
+/* Icon paths may draw past their viewBox (strokes, the star's points). */
+.icon > svg {
+  overflow: visible;
+}
+
+/* The QR canvas is drawn at the device's pixel ratio and shown at this size, or narrower to fit. */
+.qr-canvas {
+  width: 256px;
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
 }
 
 .icon-tooltip {
@@ -92,4 +155,13 @@
   font-size: var(--bulma-size-small);
   font-weight: 600;
   pointer-events: none;
+}
+
+/* Bulma styles navbar links; buttons in the mobile menu must stretch like them. */
+@media screen and (max-width: 1023px) {
+  .navbar-menu button.navbar-item,
+  .navbar-menu button.navbar-link {
+    width: 100%;
+    text-align: start;
+  }
 }

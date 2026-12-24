@@ -1,5 +1,4 @@
-# Fails (and retries) if the replica is unreachable, so the api never boots on
-# an empty database.
+# Fails while the replica is unreachable, so the api never boots on an empty database
 [Unit]
 Description=Restore main.db from the replica if missing
 

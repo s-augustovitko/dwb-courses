@@ -6,6 +6,7 @@ import (
 	"github.com/matcornic/hermes/v2"
 
 	"dwb-courses/internal/api"
+	"dwb-courses/internal/mail"
 )
 
 type summaryLine struct {
@@ -33,16 +34,15 @@ func sendRegistrationConfirmedEmail(
 	deps api.MailDeps,
 	data emailDataRegistrationConfirmation,
 ) error {
-	return api.SendRegistrationEmail(
+	return deps.Mailer().SendEmail(
 		ctx,
-		deps,
 		registrationConfirmedContent(data),
 	)
 }
 
 func registrationConfirmedContent(
 	data emailDataRegistrationConfirmation,
-) api.EmailContent {
+) mail.Content {
 	subject := "Tu inscripción fue registrada"
 	intro := "Tu inscripción fue registrada. Presenta este código QR al pagar en persona."
 
@@ -54,11 +54,12 @@ func registrationConfirmedContent(
 		intro = "Tu inscripción fue registrada. Presenta este código QR para validar tu inscripción."
 	}
 
-	return api.EmailContent{
+	return mail.Content{
 		To:         data.To,
 		Subject:    subject,
 		Name:       data.FirstName,
-		Intros:     []string{intro, api.QRMarker},
+		Intros:     []string{intro, mail.QRMarker},
+		Details:    nil,
 		Table:      summaryTable(data),
 		ActionText: "Ver mi código QR en la web",
 		Link:       data.Link,
@@ -76,15 +77,15 @@ func summaryTable(data emailDataRegistrationConfirmation) [][]hermes.Entry {
 		}
 
 		rows = append(rows, []hermes.Entry{
-			{Key: api.NameColumn, Value: line.Name},
-			{Key: api.AmountColumn, Value: amount},
+			{Key: mail.NameColumn, Value: line.Name},
+			{Key: mail.AmountColumn, Value: amount},
 		})
 	}
 
 	return append(rows, []hermes.Entry{
-		{Key: api.NameColumn, Value: "Total"},
+		{Key: mail.NameColumn, Value: "Total"},
 		{
-			Key:   api.AmountColumn,
+			Key:   mail.AmountColumn,
 			Value: api.FormatCents(data.TotalCents, data.CurrencyCode),
 		},
 	})

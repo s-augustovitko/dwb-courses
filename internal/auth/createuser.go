@@ -2,13 +2,14 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/utils/v2"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 
 	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
@@ -16,13 +17,10 @@ import (
 
 const tempPasswordLength = 12
 
-var userValidator = validator.New()
-
 type (
-	// CreateUserRequest is the request body for creating a user.
-	CreateUserRequest struct {
-		Name  string `json:"name"  validate:"required,max=100"`
-		Email string `json:"email" validate:"required,lowercase,email,ascii,max=254"`
+	createUserRequest struct {
+		Name  string `json:"name"  validate:"required,max=100,trimmed,singleline"`
+		Email string `json:"email" validate:"required,emailaddress,max=254"`
 		Role  Role   `json:"role"  validate:"required,oneof=READER WRITER ADMIN"`
 	}
 
@@ -37,14 +35,14 @@ type (
 
 // CreateUser handles admin-created users.
 func (s server) CreateUser(c fiber.Ctx) error {
-	var body CreateUserRequest
+	var body createUserRequest
 	if err := c.Bind().Body(&body); err != nil {
 		return api.Error(api.ErrorTypeBadRequest, err)
 	}
 
-	user, err := CreateUser(s, body, s.Logger(c))
+	user, err := s.createUser(body, s.Logger(c))
 	if err != nil {
-		return err
+		return createUserError(err)
 	}
 
 	return api.Success(c, createUserResponse{
@@ -56,34 +54,38 @@ func (s server) CreateUser(c fiber.Ctx) error {
 	})
 }
 
-// CreateUser creates a user and sends an email with the password.
-// Returns error of type api.Error.
-func CreateUser(
-	srv api.Server,
-	data CreateUserRequest,
-	logger *zerolog.Logger,
-) (database.CreateUserRow, error) {
-	if err := userValidator.Struct(data); err != nil {
-		return database.CreateUserRow{}, api.Error(api.ErrorTypeBadRequest, err)
+func createUserError(err error) error {
+	switch {
+	case errors.Is(err, ErrEmailSend):
+		return api.Error(api.ErrorTypeEmailSend, err)
+	default:
+		return err
 	}
+}
 
+// createUser emails a random password inline, never through a job, so the
+// password is never stored; data is already validated.
+func (s server) createUser(
+	data createUserRequest,
+	logger *slog.Logger,
+) (database.CreateUserRow, error) {
 	userID, err := uuid.NewV7()
 	if err != nil {
-		return database.CreateUserRow{}, api.Error(api.ErrorTypeUnexpected, err)
+		return database.CreateUserRow{}, fmt.Errorf("new user id: %w", err)
 	}
 
 	pass := utils.GenerateSecureToken(tempPasswordLength)
 
-	hashPass, err := defaultHash.HashPassword(pass)
-	if err != nil {
-		return database.CreateUserRow{}, api.Error(api.ErrorTypeUnexpected, err)
-	}
-
-	ctx, cancel := srv.Cfg().MdCtx(context.Background())
+	ctx, cancel := s.Cfg().MdCtx(context.Background())
 	defer cancel()
 
+	hashPass, err := s.Hasher().Hash(ctx, pass)
+	if err != nil {
+		return database.CreateUserRow{}, fmt.Errorf("hash password: %w", err)
+	}
+
 	user, err := database.
-		New(srv.DB()).
+		New(s.DB()).
 		CreateUser(ctx, database.CreateUserParams{
 			ID:           userID[:],
 			Name:         data.Name,
@@ -92,29 +94,26 @@ func CreateUser(
 			PasswordHash: hashPass,
 		})
 	if err != nil {
-		return database.CreateUserRow{}, api.Error(
-			api.ErrorTypeFromSQL(err),
-			err,
-		)
+		return database.CreateUserRow{}, fmt.Errorf("insert user: %w", err)
 	}
 
-	if err := sendCredentials(srv, user, pass, logger); err != nil {
+	if err := s.sendCredentials(user, pass, logger); err != nil {
 		return database.CreateUserRow{}, err
 	}
 
 	return user, nil
 }
 
-func sendCredentials(
-	srv api.Server,
+// sendCredentials emails the password, removing the user when it fails.
+func (s server) sendCredentials(
 	user database.CreateUserRow,
 	pass string,
-	logger *zerolog.Logger,
+	logger *slog.Logger,
 ) error {
-	sendCtx, sendCancel := srv.Cfg().LgCtx(context.Background())
+	sendCtx, sendCancel := s.Cfg().LgCtx(context.Background())
 	defer sendCancel()
 
-	err := sendCreateUserEmail(sendCtx, srv, emailDataCreateUser{
+	err := sendCreateUserEmail(sendCtx, s, emailDataCreateUser{
 		Email:    user.Email,
 		Name:     user.Name,
 		Password: pass,
@@ -124,15 +123,16 @@ func sendCredentials(
 	}
 
 	// A fresh context: the send may have outlived the one used for the insert.
-	ctx, cancel := srv.Cfg().MdCtx(context.Background())
+	ctx, cancel := s.Cfg().MdCtx(context.Background())
 	defer cancel()
 
-	delErr := database.New(srv.DB()).DeleteUser(ctx, user.ID)
+	delErr := database.New(s.DB()).DeleteUser(ctx, user.ID)
 	if delErr != nil {
-		logger.Error().
-			Err(delErr).
-			Msg("remove user after failed credentials email")
+		logger.Error(
+			"remove user after failed credentials email",
+			slog.Any("error", delErr),
+		)
 	}
 
-	return api.Error(api.ErrorTypeEmailSend, err)
+	return fmt.Errorf("%w: %w", ErrEmailSend, err)
 }

@@ -1,6 +1,11 @@
 package user
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -12,7 +17,7 @@ import (
 type updateRoleRequest struct {
 	validate.IDPath
 
-	Role string `json:"role" validate:"required,uppercase,oneof=READER WRITER ADMIN"`
+	Role auth.Role `json:"role" validate:"required,oneof=READER WRITER ADMIN"`
 }
 
 // UpdateRole changes a user's role, refusing to demote the last admin.
@@ -25,28 +30,40 @@ func (s server) UpdateRole(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
-		if err := requireNotLastAdmin(
-			ctx,
-			q,
-			body.ID,
-			auth.Role(body.Role),
-		); err != nil {
+	if err := s.updateRole(ctx, s.Logger(c), body); err != nil {
+		return updateRoleError(err)
+	}
+
+	return api.Success(c, true)
+}
+
+func updateRoleError(err error) error {
+	switch {
+	case errors.Is(err, ErrLastAdmin):
+		return api.Error(api.ErrorTypeLastAdmin, err)
+	default:
+		return err
+	}
+}
+
+func (s server) updateRole(
+	ctx context.Context,
+	logger *slog.Logger,
+	body updateRoleRequest,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
+		err := requireNotLastAdmin(ctx, q, body.ID, body.Role)
+		if err != nil {
 			return err
 		}
 
 		if err := q.UpdateUserRole(ctx, database.UpdateUserRoleParams{
-			Role: body.Role,
+			Role: string(body.Role),
 			ID:   body.ID[:],
 		}); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("update role of user %s: %w", body.ID, err)
 		}
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	return api.Success(c, true)
 }

@@ -3,31 +3,17 @@ package registration
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 
 	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
 )
 
-const (
-	onlinePaymentNote = "Pago en línea"
-
-	currencyPEN = "PEN"
-	currencyUSD = "USD"
-
-	paymentPendingWindow = 24 * time.Hour
-)
-
-var (
-	errCurrencyMismatch = errors.New(
-		"charge currency differs from the order currency",
-	)
-	errOrderGone = errors.New("order no longer exists")
-)
+const onlinePaymentNote = "Pago en línea"
 
 type onlineCharge struct {
 	id           string
@@ -35,72 +21,83 @@ type onlineCharge struct {
 	currencyCode string
 }
 
-func paymentPending(at sql.NullInt64) bool {
-	return at.Valid &&
-		api.Now().Sub(api.FromUnix(at.Int64)) < paymentPendingWindow
+// orderPayment is an online charge made for an order.
+type orderPayment struct {
+	orderID uuid.UUID
+	charge  onlineCharge
+}
+
+// paymentPending reports whether an online payment without an outcome started
+// less than window ago, so it still blocks the order and the jobs skip it.
+func paymentPending(at sql.NullInt64, window time.Duration) bool {
+	return at.Valid && api.Now().Sub(api.FromUnix(at.Int64)) < window
+}
+
+func (s server) pendingWindow() time.Duration {
+	return s.Cfg().Registration.PaymentPendingWindow
 }
 
 func onlineCurrency(code string) bool {
 	return code == currencyPEN || code == currencyUSD
 }
 
-// paymentRecord is the order after a payment was stored; notify means the
-// registrant still has to be emailed.
-type paymentRecord struct {
-	order  database.GetOrderByIdRow
-	notify bool
-}
-
-// recordOnlinePayment stores a charge in a transaction. The logger already
-// carries the charge and order ids.
+// recordOnlinePayment stores a charge and, in the same transaction, queues the
+// payment email when one is due, reporting whether it did.
 func (s server) recordOnlinePayment(
 	ctx context.Context,
-	logger *zerolog.Logger,
+	logger *slog.Logger,
 	orderID uuid.UUID,
 	charge onlineCharge,
-) (paymentRecord, error) {
-	var record paymentRecord
+) (bool, error) {
+	var notify bool
 
-	err := api.WithTx(ctx, s, logger, func(q *database.Queries) error {
+	err := api.WithSQLTx(ctx, s, logger, func(tx *sql.Tx) error {
 		var err error
 
-		record, err = storeOnlinePayment(ctx, q, logger, orderID, charge)
+		notify, err = storeOnlinePayment(ctx, database.New(tx), logger,
+			orderPayment{orderID: orderID, charge: charge})
+		if err != nil || !notify {
+			return err
+		}
 
-		return err
+		err = s.Jobs().InsertConfirmationTx(ctx, tx, orderID, ConfirmationPaid)
+		if err != nil {
+			return fmt.Errorf("queue confirmation: %w", err)
+		}
+
+		return nil
 	})
 	if err != nil {
-		return paymentRecord{}, err
+		return false, err
 	}
 
-	return record, nil
+	return notify, nil
 }
 
 func storeOnlinePayment(
 	ctx context.Context,
 	q *database.Queries,
-	logger *zerolog.Logger,
-	orderID uuid.UUID,
-	charge onlineCharge,
-) (paymentRecord, error) {
-	order, err := q.GetOrderById(ctx, orderID[:])
-	if errors.Is(err, sql.ErrNoRows) {
-		return paymentRecord{}, errOrderGone
-	}
+	logger *slog.Logger,
+	payment orderPayment,
+) (bool, error) {
+	orderID, charge := payment.orderID, payment.charge
 
+	order, err := q.GetOrderById(ctx, orderID[:])
 	if err != nil {
-		return paymentRecord{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return false, fmt.Errorf("load order: %w", err)
 	}
 
 	if charge.currencyCode != order.CurrencyCode {
-		logger.Error().
-			Msg("online payment currency differs from the order; settle it by hand")
+		logger.Error(
+			"online payment currency differs from the order; settle it by hand",
+		)
 
-		return paymentRecord{}, errCurrencyMismatch
+		return false, errCurrencyMismatch
 	}
 
 	paymentID, err := uuid.NewV7()
 	if err != nil {
-		return paymentRecord{}, api.Error(api.ErrorTypeUnexpected, err)
+		return false, fmt.Errorf("new payment id: %w", err)
 	}
 
 	inserted, err := q.CreateOnlinePaymentIfNew(
@@ -117,33 +114,28 @@ func storeOnlinePayment(
 		},
 	)
 	if err != nil {
-		return paymentRecord{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return false, fmt.Errorf("store online payment: %w", err)
 	}
 
 	if inserted != 1 {
-		return paymentRecord{order: order, notify: false}, nil
+		return false, nil
 	}
 
-	notify, err := settleOnlinePayment(ctx, q, logger, orderID, charge)
-	if err != nil {
-		return paymentRecord{}, err
-	}
-
-	return paymentRecord{order: order, notify: notify}, nil
+	return settleOnlinePayment(ctx, q, logger, payment)
 }
 
-// settleOnlinePayment lifts the pending block and derives the status after a
-// new online payment; money on a cancelled order or above the total is logged
-// for a refund in Culqi. It reports whether to email the registrant.
+// settleOnlinePayment lifts the pending block, derives the status and reports
+// whether to email; money not owed is logged for a refund in Culqi.
 func settleOnlinePayment(
 	ctx context.Context,
 	q *database.Queries,
-	logger *zerolog.Logger,
-	orderID uuid.UUID,
-	charge onlineCharge,
+	logger *slog.Logger,
+	payment orderPayment,
 ) (bool, error) {
+	orderID, charge := payment.orderID, payment.charge
+
 	if err := q.ClearPaymentPending(ctx, orderID[:]); err != nil {
-		return false, api.Error(api.ErrorTypeFromSQL(err), err)
+		return false, fmt.Errorf("clear payment pending: %w", err)
 	}
 
 	settled, err := refreshStatus(ctx, q, orderID[:])
@@ -152,18 +144,22 @@ func settleOnlinePayment(
 	}
 
 	if settled.Status == statusCancelled {
-		logger.Error().
-			Int64("amountCents", charge.amountCents).
-			Msg("online payment received for a cancelled registration; refund it in Culqi")
+		logger.Error(
+			"online payment received for a cancelled registration; "+
+				"refund it in Culqi",
+			slog.Int64("amountCents", charge.amountCents),
+		)
 
 		return false, nil
 	}
 
 	if settled.AmountPaidCents > settled.TotalAmountCents {
-		logger.Error().
-			Int64("amountPaidCents", settled.AmountPaidCents).
-			Int64("totalAmountCents", settled.TotalAmountCents).
-			Msg("online payment exceeds order total; refund the difference in Culqi")
+		logger.Error(
+			"online payment exceeds order total; "+
+				"refund the difference in Culqi",
+			slog.Int64("amountPaidCents", settled.AmountPaidCents),
+			slog.Int64("totalAmountCents", settled.TotalAmountCents),
+		)
 	}
 
 	return true, nil

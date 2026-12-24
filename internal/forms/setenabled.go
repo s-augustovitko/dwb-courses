@@ -1,6 +1,9 @@
 package forms
 
 import (
+	"context"
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -24,14 +27,22 @@ func (s server) SetEnabled(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
+	if err := s.setEnabled(ctx, body); err != nil {
+		return err
+	}
+
+	return api.Success(c, true)
+}
+
+func (s server) setEnabled(ctx context.Context, body setEnabledRequest) error {
 	if err := api.CheckAffectedRows(
 		database.New(s.DB()).SetFormEnabled(ctx, database.SetFormEnabledParams{
 			ID:        body.ID[:],
 			IsEnabled: body.Enabled,
 		}),
 	); err != nil {
-		return err
+		return fmt.Errorf("set form %s enabled: %w", body.ID, err)
 	}
 
-	return api.Success(c, true)
+	return nil
 }

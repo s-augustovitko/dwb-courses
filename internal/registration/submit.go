@@ -2,6 +2,10 @@ package registration
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -17,7 +21,7 @@ type submitResponse struct {
 }
 
 func staffRegistrationURL(cfg *config.Config, orderID string) string {
-	return cfg.Email.Link + cfg.Templates.AdminPath + "/registrations/" + orderID
+	return cfg.Email.Link + api.AdminPath + "/registrations/" + orderID
 }
 
 func registrantQRPageURL(cfg *config.Config, token string) string {
@@ -25,7 +29,7 @@ func registrantQRPageURL(cfg *config.Config, token string) string {
 		return ""
 	}
 
-	return cfg.Email.Link + "/registrations/" + token + "/qr"
+	return RegistrantURL(cfg, token) + "/qr"
 }
 
 // Submit confirms a draft as a pay-in-person registration.
@@ -44,27 +48,10 @@ func (s server) Submit(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	var (
-		orderID uuid.UUID
-		sub     database.Submission
-	)
-
-	err = api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
-		var err error
-
-		sub, orderID, err = confirmDraft(
-			ctx,
-			q,
-			params.Token,
-		)
-
-		return err
-	})
+	orderID, err := s.submit(ctx, s.Logger(c), params.Token)
 	if err != nil {
-		return err
+		return submitError(err)
 	}
-
-	s.emailRegistered(c, sub, orderID, params.Token)
 
 	return api.Success(
 		c,
@@ -75,42 +62,87 @@ func (s server) Submit(c fiber.Ctx) error {
 	)
 }
 
-func confirmDraft(
+func submitError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotDraft):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrCartChanged):
+		return api.Error(api.ErrorTypeCartChanged, err)
+	case errors.Is(err, ErrSelectionChanged):
+		return api.Error(api.ErrorTypeSelectionChanged, err)
+	case errors.Is(err, ErrInvalidSelection):
+		return api.Error(api.ErrorTypeSelectionUnavailable, err)
+	default:
+		return err
+	}
+}
+
+// submit reprices the draft, then confirms it and queues its confirmation
+// email in the same transaction.
+func (s server) submit(
+	ctx context.Context,
+	logger *slog.Logger,
+	token string,
+) (uuid.UUID, error) {
+	if err := s.repriceBeforeConfirm(ctx, logger, token); err != nil {
+		return uuid.UUID{}, err
+	}
+
+	var orderID uuid.UUID
+
+	err := api.WithSQLTx(ctx, s, logger, func(tx *sql.Tx) error {
+		var err error
+
+		orderID, err = s.confirmDraft(ctx, database.New(tx), token)
+		if err != nil {
+			return err
+		}
+
+		if err := s.Jobs().InsertConfirmationTx(
+			ctx,
+			tx,
+			orderID,
+			ConfirmationRegistered,
+		); err != nil {
+			return fmt.Errorf("queue confirmation: %w", err)
+		}
+
+		return nil
+	})
+
+	return orderID, err
+}
+
+func (s server) confirmDraft(
 	ctx context.Context,
 	q *database.Queries,
 	token string,
-) (database.Submission, uuid.UUID, error) {
+) (uuid.UUID, error) {
 	row, err := orderByToken(ctx, q, token)
 	if err != nil {
-		return database.Submission{}, uuid.UUID{}, err
+		return uuid.UUID{}, err
 	}
 
-	if err := requireDraft(
-		row.Status,
-		row.PaymentPendingAt,
-	); err != nil {
-		return database.Submission{}, uuid.UUID{}, err
+	if err := s.requireDraft(row.Status, row.PaymentPendingAt); err != nil {
+		return uuid.UUID{}, err
 	}
 
 	sub, form, err := loadSubmissionAndVisibleForm(ctx, q, row)
 	if err != nil {
-		return database.Submission{}, uuid.UUID{}, err
+		return uuid.UUID{}, err
 	}
 
 	if err := requireSelection(ctx, q, form, sub.ID); err != nil {
-		return database.Submission{}, uuid.UUID{}, err
+		return uuid.UUID{}, err
 	}
 
 	if err := q.SetOrderPending(ctx, row.ID); err != nil {
-		return database.Submission{}, uuid.UUID{}, api.Error(
-			api.ErrorTypeFromSQL(err),
-			err,
-		)
+		return uuid.UUID{}, fmt.Errorf("set order pending: %w", err)
 	}
 
 	if _, err := refreshStatus(ctx, q, row.ID); err != nil {
-		return database.Submission{}, uuid.UUID{}, err
+		return uuid.UUID{}, err
 	}
 
-	return sub, api.UUIDFromBytes(row.ID), nil
+	return api.UUIDFromBytes(row.ID)
 }

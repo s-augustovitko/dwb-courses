@@ -31,6 +31,18 @@ function chosenOptions(
   return all ? options : options.filter((o) => ids.includes(o.id));
 }
 
+/** The sessions and meals the order will hold: a section without selection holds them all. */
+export function chosenItems(
+  form: PublicForm,
+  sessionIds: string[],
+  mealIds: string[],
+): PublicOption[] {
+  return [
+    ...chosenOptions(form.sessions, sessionIds, form.disableSessionSelection),
+    ...chosenOptions(form.meals, mealIds, form.disableMealSelection),
+  ];
+}
+
 /** Options that have no price in the currency cannot be ordered, discounts are not offered. */
 export function isPriced(item: Priced, currencyCode: string): boolean {
   return item.prices.some((p) => p.currencyCode === currencyCode);
@@ -44,7 +56,7 @@ export const cartBalance = (cart: Cart) => cart.totalCents - cart.paidCents;
 export const cartSettled = (cart: Cart) =>
   cart.status === "PAID" || cart.status === "PARTIALLY_REFUNDED";
 
-export type Chosen = {
+type Chosen = {
   currencyCode: string;
   sessionIds: string[];
   mealIds: string[];
@@ -53,7 +65,7 @@ export type Chosen = {
   overrides?: Record<string, string | undefined>;
 };
 
-export type MissedDiscount = {
+type MissedDiscount = {
   discount: PublicDiscount;
   needsSessions: boolean;
   needsMeals: boolean;
@@ -61,12 +73,10 @@ export type MissedDiscount = {
 
 function toLines(
   options: PublicOption[],
-  ids: string[],
-  all: boolean,
   chosen: Chosen,
   withTime: boolean,
 ): CartLine[] {
-  return chosenOptions(options, ids, all).map((option) => {
+  return options.map((option) => {
     const override = chosen.overrides?.[option.id];
     return {
       manual: false,
@@ -80,27 +90,24 @@ function toLines(
   });
 }
 
-/**
- * The order the server will build. Mirrors internal/registration/autodiscounts.go:
- * discounts need every session (MEALS_INCLUDED also a meal, and is worth the meals)
- * and, in order, are capped so they never exceed the sessions and meals.
- */
+/** Mirrors internal/registration/autodiscounts.go: discounts need every session (MEALS_INCLUDED
+ * also a meal, and is worth the meals) and are capped in order at the sessions and meals. */
 export function estimateOrder(
   form: PublicForm,
   chosen: Chosen,
 ): { order: OrderLines; missed: MissedDiscount[] } {
   const { currencyCode } = chosen;
   const sessions = toLines(
-    form.sessions,
-    chosen.sessionIds,
-    form.disableSessionSelection,
+    chosenOptions(
+      form.sessions,
+      chosen.sessionIds,
+      form.disableSessionSelection,
+    ),
     chosen,
     true,
   );
   const meals = toLines(
-    form.meals,
-    chosen.mealIds,
-    form.disableMealSelection,
+    chosenOptions(form.meals, chosen.mealIds, form.disableMealSelection),
     chosen,
     false,
   );

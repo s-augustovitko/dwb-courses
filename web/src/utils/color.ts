@@ -17,11 +17,11 @@ const validColors: Color[] = [
   "",
 ];
 
-export const colorClass = (props: {
+export const colorClass = (options: {
   color?: Color;
   error?: string;
 }): string => {
-  if (props.error) return "is-danger";
-  const color = props.color ?? "";
-  return `is-${validColors.includes(color) ? color : ""}`;
+  if (options.error) return "is-danger";
+  const color = options.color ?? "";
+  return color && validColors.includes(color) ? `is-${color}` : "";
 };

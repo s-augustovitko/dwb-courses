@@ -1,8 +1,10 @@
 package registration
 
 import (
+	"context"
 	"database/sql"
-	"errors"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -13,15 +15,13 @@ import (
 	"dwb-courses/internal/database"
 )
 
-var errUnknownStatus = errors.New("unknown order status")
-
 type listParams struct {
 	FormID uuid.UUID `query:"formId"`
-	// Comma-separated statuses, checked by checkStatuses.
-	Status string `query:"status"           validate:"max=100"`
-	Search string `query:"q"                validate:"max=100"`
-	Limit  int    `query:"limit,default:50" validate:"min=1,max=100"`
-	Offset int    `query:"offset"           validate:"min=0,max=1000000"`
+	// Repeated status query keys; none hides drafts.
+	Statuses []string `query:"status"           validate:"max=7,unique,dive,orderstatus"`
+	Search   string   `query:"q"                validate:"max=100,trimmed,singleline,maxwords=10"`
+	Limit    int      `query:"limit,default:50" validate:"min=1,max=100"`
+	Offset   int      `query:"offset"           validate:"min=0,max=1000000"`
 }
 
 type listItem struct {
@@ -52,19 +52,31 @@ func (s server) AdminList(c fiber.Ctx) error {
 		return api.Error(api.ErrorTypeBadRequest, err)
 	}
 
-	pageSize := int64(params.Limit)
+	ctx, cancel := s.Cfg().MdCtx(c)
+	defer cancel()
 
-	args, err := listRegistrationsArgs(params, pageSize)
+	out, err := s.adminList(ctx, params)
 	if err != nil {
 		return err
 	}
 
-	ctx, cancel := s.Cfg().MdCtx(c)
-	defer cancel()
+	return api.Success(c, out)
+}
+
+func (s server) adminList(
+	ctx context.Context,
+	params listParams,
+) (listResponse, error) {
+	pageSize := int64(params.Limit)
+
+	args, err := listRegistrationsArgs(params, pageSize)
+	if err != nil {
+		return listResponse{}, err
+	}
 
 	rows, err := database.New(s.DB()).ListRegistrations(ctx, args)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return listResponse{}, fmt.Errorf("list registrations: %w", err)
 	}
 
 	hasMore := int64(len(rows)) > pageSize
@@ -77,13 +89,14 @@ func (s server) AdminList(c fiber.Ctx) error {
 		items = append(items, listItemFromDB(row))
 	}
 
-	return api.Success(c, listResponse{Items: items, HasMore: hasMore})
+	return listResponse{Items: items, HasMore: hasMore}, nil
 }
 
 type registrationFilters struct {
 	FormID   []byte
 	Statuses sql.NullString
-	Search   sql.NullString
+	// A JSON array of the folded search words, each of which must match.
+	SearchWords sql.NullString
 }
 
 func registrationFiltersFromParams(
@@ -92,24 +105,27 @@ func registrationFiltersFromParams(
 	filters := registrationFilters{
 		FormID: nil,
 		Statuses: sql.NullString{
-			String: params.Status,
-			Valid:  params.Status != "",
+			String: strings.Join(params.Statuses, ","),
+			Valid:  len(params.Statuses) > 0,
 		},
-		Search: sql.NullString{String: "", Valid: false},
+		SearchWords: sql.NullString{String: "", Valid: false},
 	}
 
 	if params.FormID != uuid.Nil {
 		filters.FormID = params.FormID[:]
 	}
 
-	if filters.Statuses.Valid {
-		if err := checkStatuses(params.Status); err != nil {
-			return filters, err
+	words := strings.Fields(FoldSearch(params.Search))
+	if len(words) > 0 {
+		wordsJSON, err := json.Marshal(words)
+		if err != nil {
+			return filters, fmt.Errorf("encode search words: %w", err)
 		}
-	}
 
-	if text := strings.TrimSpace(params.Search); text != "" {
-		filters.Search = sql.NullString{String: text, Valid: true}
+		filters.SearchWords = sql.NullString{
+			String: string(wordsJSON),
+			Valid:  true,
+		}
 	}
 
 	return filters, nil
@@ -125,32 +141,12 @@ func listRegistrationsArgs(
 	}
 
 	return database.ListRegistrationsParams{
-		FormID:     filters.FormID,
-		Statuses:   filters.Statuses,
-		Search:     filters.Search,
-		PageLimit:  pageSize + 1,
-		PageOffset: int64(params.Offset),
+		FormID:      filters.FormID,
+		Statuses:    filters.Statuses,
+		SearchWords: filters.SearchWords,
+		PageLimit:   pageSize + 1,
+		PageOffset:  int64(params.Offset),
 	}, nil
-}
-
-var orderStatuses = map[string]bool{
-	statusDraft:             true,
-	statusPending:           true,
-	statusPartiallyPaid:     true,
-	statusPaid:              true,
-	statusPartiallyRefunded: true,
-	statusRefunded:          true,
-	statusCancelled:         true,
-}
-
-func checkStatuses(list string) error {
-	for status := range strings.SplitSeq(list, ",") {
-		if !orderStatuses[status] {
-			return api.Error(api.ErrorTypeBadRequest, errUnknownStatus)
-		}
-	}
-
-	return nil
 }
 
 func listItemFromDB(row database.ListRegistrationsRow) listItem {

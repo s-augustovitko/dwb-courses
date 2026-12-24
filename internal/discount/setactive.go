@@ -2,6 +2,10 @@ package discount
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
+	"fmt"
+	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -26,14 +30,36 @@ func (s server) SetActive(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	if err := s.setActive(ctx, s.Logger(c), body); err != nil {
+		return err
+	}
+
+	return api.Success(c, true)
+}
+
+// setActive leaves a discount already in the requested state where it is.
+func (s server) setActive(
+	ctx context.Context,
+	logger *slog.Logger,
+	body setActiveRequest,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		current, err := q.GetDiscountById(ctx, body.ID[:])
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("load discount %s: %w", body.ID, err)
 		}
 
 		if !bytes.Equal(current.FormID, body.FormID[:]) {
-			return api.Error(api.ErrorTypeNotFound, nil)
+			return fmt.Errorf(
+				"discount %s in form %s: %w",
+				body.ID,
+				body.FormID,
+				sql.ErrNoRows,
+			)
+		}
+
+		if current.IsActive == body.Active {
+			return nil
 		}
 
 		nextOrder, err := q.GetNextDiscountSortOrder(
@@ -44,21 +70,20 @@ func (s server) SetActive(c fiber.Ctx) error {
 			},
 		)
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("next discount sort order: %w", err)
 		}
 
-		return api.CheckAffectedRows(
+		if err := api.CheckAffectedRows(
 			q.SetDiscountActive(ctx, database.SetDiscountActiveParams{
 				IsActive:  body.Active,
 				SortOrder: nextOrder,
 				ID:        body.ID[:],
 				FormID:    body.FormID[:],
 			}),
-		)
-	})
-	if err != nil {
-		return err
-	}
+		); err != nil {
+			return fmt.Errorf("set discount %s active: %w", body.ID, err)
+		}
 
-	return api.Success(c, true)
+		return nil
+	})
 }

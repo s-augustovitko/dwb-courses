@@ -3,6 +3,7 @@ package countries
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 )
 
 //go:embed country_codes.json
@@ -25,7 +26,7 @@ type Catalog struct {
 func Load() (*Catalog, error) {
 	var countries []Country
 	if err := json.Unmarshal(rawCountries, &countries); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse country list: %w", err)
 	}
 
 	catalog := &Catalog{

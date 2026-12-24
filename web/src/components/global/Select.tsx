@@ -1,4 +1,11 @@
-import { type Component, For, type JSX, splitProps } from "solid-js";
+import { type Component, For, omit, Show } from "solid-js";
+import {
+  type FieldElementProps,
+  type FieldErrorProps,
+  fieldAria,
+  fieldId,
+  shownError,
+} from "./fieldError";
 
 export type SelectOption = {
   value: string;
@@ -6,49 +13,43 @@ export type SelectOption = {
   disabled?: boolean;
 };
 
-type Props = {
-  options: SelectOption[];
-  label?: string;
-  hint?: string;
-  error?: string;
-  required?: boolean;
-  value?: string;
-  disabled?: boolean;
-  name: string;
-  ref?: (element: HTMLSelectElement) => void;
-  onInput?: JSX.EventHandler<HTMLSelectElement, InputEvent>;
-  onChange?: JSX.EventHandler<HTMLSelectElement, Event>;
-  onBlur?: JSX.EventHandler<HTMLSelectElement, FocusEvent>;
-};
+type Props = FieldElementProps<HTMLSelectElement> &
+  FieldErrorProps & {
+    options: SelectOption[];
+    label?: string;
+    hint?: string;
+    required?: boolean;
+    value?: string;
+    autocomplete?: string;
+    disabled?: boolean;
+  };
 
 export const Select: Component<Props> = (props) => {
-  const [, selectProps] = splitProps(props, [
+  const selectProps = omit(
+    props,
     "label",
     "hint",
     "error",
+    "edited",
+    "submitted",
     "options",
-  ]);
+  );
+  const error = () => shownError(props);
+  const id = () => fieldId(props.name);
 
   return (
-    <fieldset class="field">
-      <label class="label" for={props.name}>
+    <div class="field">
+      <label class="label" for={id()}>
         {props.label} {props.required ? <span>*</span> : ""}
       </label>
 
       <div class="control">
-        <div
-          class="select is-fullwidth"
-          classList={{ "is-danger": Boolean(props.error) }}
-        >
+        <div class={["select is-fullwidth", { "is-danger": Boolean(error()) }]}>
           <select
             {...selectProps}
-            id={props.name}
+            id={id()}
             value={props.value ?? ""}
-            aria-invalid={Boolean(props.error)}
-            aria-errormessage={props.error ? `${props.name}-error` : undefined}
-            aria-describedby={
-              props.hint && !props.error ? `${props.name}-hint` : undefined
-            }
+            {...fieldAria(id(), error(), props.hint)}
           >
             <For each={props.options}>
               {(option) => (
@@ -65,16 +66,16 @@ export const Select: Component<Props> = (props) => {
         </div>
       </div>
 
-      {props.error && (
-        <small class="help is-danger" id={`${props.name}-error`}>
-          {props.error}
+      <Show when={error()}>
+        <small class="help is-danger" id={`${id()}-error`}>
+          {error()}
         </small>
-      )}
-      {props.hint && !props.error && (
-        <small class="help" id={`${props.name}-hint`}>
+      </Show>
+      <Show when={props.hint && !error()}>
+        <small class="help" id={`${id()}-hint`}>
           {props.hint}
         </small>
-      )}
-    </fieldset>
+      </Show>
+    </div>
   );
 };

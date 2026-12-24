@@ -11,14 +11,6 @@ INSERT INTO sessions (
 )
 RETURNING *;
 
--- name: ListActiveSessionsByForm :many
-SELECT *
-FROM sessions
-WHERE
-    form_id = ?
-    AND is_active = TRUE
-ORDER BY sort_order, session_date;
-
 -- name: GetSessionById :one
 SELECT *
 FROM sessions
@@ -57,11 +49,13 @@ INSERT INTO session_prices (
 
 -- name: ListSessionPrices :many
 SELECT
-    session_id,
-    currency_code,
-    amount_cents
-FROM session_prices
-WHERE session_id = ?;
+    sp.session_id,
+    sp.currency_code,
+    sp.amount_cents
+FROM session_prices sp
+JOIN currencies c ON c.code = sp.currency_code
+WHERE sp.session_id = ?
+ORDER BY c.sort_order, c.code;
 
 -- name: GetSessionPrice :one
 SELECT
@@ -79,7 +73,6 @@ DELETE FROM session_prices
 WHERE session_id = ?;
 
 -- name: ListSessionsByForm :many
--- Admin-facing: all sessions for a form, filtered by active state.
 SELECT *
 FROM sessions
 WHERE
@@ -111,6 +104,8 @@ SELECT
     sp.amount_cents
 FROM session_prices sp
 JOIN sessions s ON s.id = sp.session_id
+JOIN currencies c ON c.code = sp.currency_code
 WHERE
     s.form_id = ?
-    AND s.is_active = ?;
+    AND s.is_active = ?
+ORDER BY c.sort_order, c.code;

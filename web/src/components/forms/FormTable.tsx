@@ -1,6 +1,5 @@
-import { A } from "@solidjs/router";
 import { type Component, For, Show } from "solid-js";
-import { SortHeader } from "~/components/global";
+import { EmptyTableText, SortHeader } from "~/components/global";
 import { IconEdit } from "~/components/icons";
 import type { FormListItem } from "~/models";
 import { formatDate, type SortDir } from "~/utils";
@@ -10,6 +9,7 @@ type SortKey = keyof FormListItem;
 type Props = {
   forms: FormListItem[];
   canWrite: boolean;
+  emptyText: string;
 
   sortKey: SortKey | "";
   sortDir: SortDir;
@@ -28,7 +28,7 @@ const columns: { key: SortKey; label: string }[] = [
 
 export const FormTable: Component<Props> = (props) => (
   <div class="table-container">
-    <table class="table is-fullwidth is-hoverable">
+    <table class="table is-fullwidth is-hoverable mb-0">
       <thead>
         <tr>
           <For each={columns}>
@@ -48,14 +48,7 @@ export const FormTable: Component<Props> = (props) => (
       </thead>
 
       <tbody>
-        <For
-          each={props.forms}
-          fallback={
-            <tr>
-              <td colSpan={7}>No hay formularios</td>
-            </tr>
-          }
-        >
+        <For each={props.forms}>
           {(form) => (
             <tr>
               <td>{form.title}</td>
@@ -77,8 +70,7 @@ export const FormTable: Component<Props> = (props) => (
                   when={props.canWrite}
                   fallback={
                     <span
-                      class="tag is-info"
-                      classList={{ "is-light": !form.isEnabled }}
+                      class={["tag is-info", { "is-light": !form.isEnabled }]}
                     >
                       {form.isEnabled ? "Habilitado" : "Deshabilitado"}
                     </span>
@@ -86,8 +78,8 @@ export const FormTable: Component<Props> = (props) => (
                 >
                   <button
                     type="button"
-                    class="tag is-info"
-                    classList={{ "is-light": !form.isEnabled }}
+                    class={["tag is-info", { "is-light": !form.isEnabled }]}
+                    aria-label={`${form.isEnabled ? "Deshabilitar" : "Habilitar"} ${form.title}`}
                     onClick={() => props.onSetEnabled(form, !form.isEnabled)}
                   >
                     {form.isEnabled ? "Deshabilitar" : "Habilitar"}
@@ -95,20 +87,21 @@ export const FormTable: Component<Props> = (props) => (
                 </Show>
               </td>
               <td>
-                <A
+                <a
                   href={`/admin/forms/${form.id}`}
                   aria-label={`${props.canWrite ? "Editar" : "Ver"} ${form.title}`}
                 >
                   <IconEdit
                     title={props.canWrite ? "Editar" : "Ver"}
-                    class="is-size-5 has-text-info"
+                    class="is-size-5 has-text-info-on-scheme"
                   />
-                </A>
+                </a>
               </td>
             </tr>
           )}
         </For>
       </tbody>
     </table>
+    <EmptyTableText empty={props.forms.length === 0} text={props.emptyText} />
   </div>
 );

@@ -40,9 +40,10 @@ export const CurrencyTable: Component<Props> = (props) => (
         <SortableRows
           items={props.currencies}
           getId={(currency) => currency.code}
+          getName={(currency) => currency.displayName}
           canSort={props.canWrite && props.isActive}
           colSpan={props.canWrite ? 4 : 3}
-          emptyText="No hay monedas configuradas"
+          emptyText={`No hay monedas ${props.isActive ? "habilitadas" : "deshabilitadas"}`}
           onReorder={props.onReorder}
         >
           {(currency) => (
@@ -64,7 +65,7 @@ export const CurrencyTable: Component<Props> = (props) => (
                       >
                         <IconStar
                           title="Hacer predeterminada"
-                          class="is-size-5 has-text-grey-light"
+                          class="is-size-5 has-text-grey"
                         />
                       </button>
                     </Show>
@@ -72,7 +73,7 @@ export const CurrencyTable: Component<Props> = (props) => (
                 >
                   <IconStarFilled
                     title="Moneda predeterminada"
-                    class="is-size-5 has-text-warning"
+                    class="is-size-5 has-text-primary"
                   />
                 </Show>
               </td>

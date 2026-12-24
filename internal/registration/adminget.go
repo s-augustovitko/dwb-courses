@@ -2,12 +2,13 @@ package registration
 
 import (
 	"context"
-	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
+	"dwb-courses/internal/config"
 	"dwb-courses/internal/database"
 	"dwb-courses/internal/validate"
 )
@@ -34,8 +35,9 @@ type staffResponse struct {
 	BalanceCents int64      `json:"balanceCents"`
 	CancelledAt  *time.Time `json:"cancelledAt"`
 
-	PaymentPending  bool `json:"paymentPending"`
-	DisableDonation bool `json:"disableDonation"`
+	PaymentPending   bool  `json:"paymentPending"`
+	DisableDonation  bool  `json:"disableDonation"`
+	MaxDonationCents int64 `json:"maxDonationCents"`
 
 	FirstName         string `json:"firstName"`
 	LastName          string `json:"lastName"`
@@ -71,11 +73,7 @@ func (s server) AdminGet(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	out, err := staffView(
-		ctx,
-		database.New(s.DB()),
-		params.ID[:],
-	)
+	out, err := s.staffView(ctx, database.New(s.DB()), params.ID[:])
 	if err != nil {
 		return err
 	}
@@ -85,14 +83,16 @@ func (s server) AdminGet(c fiber.Ctx) error {
 
 // staffView loads the full registration for the staff screens; every admin
 // action returns it.
-func staffView(
+func (s server) staffView(
 	ctx context.Context,
 	q *database.Queries,
 	orderID []byte,
 ) (staffResponse, error) {
+	id := api.UUIDString(orderID)
+
 	order, err := q.GetOrderById(ctx, orderID)
 	if err != nil {
-		return staffResponse{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return staffResponse{}, fmt.Errorf("load order %s: %w", id, err)
 	}
 
 	sub, form, err := loadSubmissionAndForm(ctx, q, order)
@@ -102,7 +102,11 @@ func staffView(
 
 	idType, err := q.GetIdTypeById(ctx, sub.IDTypeID)
 	if err != nil {
-		return staffResponse{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return staffResponse{}, fmt.Errorf(
+			"load id type of order %s: %w",
+			id,
+			err,
+		)
 	}
 
 	lines, err := loadLines(ctx, q, order.ID)
@@ -112,20 +116,35 @@ func staffView(
 
 	payments, err := q.ListPaymentsByOrder(ctx, order.ID)
 	if err != nil {
-		return staffResponse{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return staffResponse{}, fmt.Errorf(
+			"list payments of order %s: %w",
+			id,
+			err,
+		)
 	}
 
-	return newStaffResponse(order, sub, form, idType, lines, payments), nil
+	return newStaffResponse(staffRecords{
+		order:    order,
+		sub:      sub,
+		form:     form,
+		idType:   idType,
+		lines:    lines,
+		payments: payments,
+	}, s.Cfg()), nil
 }
 
-func newStaffResponse(
-	order database.GetOrderByIdRow,
-	sub database.Submission,
-	form database.Form,
-	idType database.IDType,
-	lines orderLines,
-	payments []database.Payment,
-) staffResponse {
+// staffRecords is what the staff view is built from.
+type staffRecords struct {
+	orderRecords
+
+	idType   database.IDType
+	lines    orderLines
+	payments []database.Payment
+}
+
+func newStaffResponse(r staffRecords, cfg *config.Config) staffResponse {
+	order, sub, form, idType := r.order, r.sub, r.form, r.idType
+
 	return staffResponse{
 		OrderID:      api.UUIDString(order.ID),
 		FormID:       api.UUIDString(sub.FormID),
@@ -136,10 +155,11 @@ func newStaffResponse(
 		TotalCents:   order.TotalAmountCents,
 		PaidCents:    order.AmountPaidCents,
 		BalanceCents: order.TotalAmountCents - order.AmountPaidCents,
-		CancelledAt:  nullUnixToTime(sub.CancelledAt),
+		CancelledAt:  api.FromNullUnix(sub.CancelledAt),
 		PaymentPending: paymentPending(
-			order.PaymentPendingAt),
+			order.PaymentPendingAt, cfg.Registration.PaymentPendingWindow),
 		DisableDonation:             form.DisableDonation,
+		MaxDonationCents:            cfg.Registration.MaxDonationCents,
 		FirstName:                   sub.FirstName,
 		LastName:                    sub.LastName,
 		IDTypeID:                    api.UUIDString(idType.ID),
@@ -155,10 +175,10 @@ func newStaffResponse(
 		EmergencyContactPhone:       sub.EmergencyContactPhone.String,
 		EmergencyContactCountryCode: sub.EmergencyContactCountryCode.String,
 		EmergencyContactEmail:       sub.EmergencyContactEmail.String,
-		ArrivalDate:                 nullUnixToTime(sub.ArrivalDate),
-		DepartureDate:               nullUnixToTime(sub.DepartureDate),
-		Payments:                    paymentLines(payments),
-		orderLines:                  lines,
+		ArrivalDate:                 api.FromNullUnix(sub.ArrivalDate),
+		DepartureDate:               api.FromNullUnix(sub.DepartureDate),
+		Payments:                    paymentLines(r.payments),
+		orderLines:                  r.lines,
 	}
 }
 
@@ -175,14 +195,4 @@ func paymentLines(payments []database.Payment) []paymentLine {
 	}
 
 	return out
-}
-
-func nullUnixToTime(value sql.NullInt64) *time.Time {
-	if !value.Valid {
-		return nil
-	}
-
-	parsed := api.FromUnix(value.Int64)
-
-	return &parsed
 }

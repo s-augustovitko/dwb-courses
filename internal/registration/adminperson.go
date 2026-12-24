@@ -3,6 +3,9 @@ package registration
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -24,21 +27,42 @@ func (s server) AdminUpdatePerson(c fiber.Ctx) error {
 		return api.Error(api.ErrorTypeBadRequest, err)
 	}
 
-	return s.editOrder(
-		c,
-		body.ID,
-		func(ctx context.Context, q *database.Queries, order database.GetOrderByIdRow) error {
-			return s.updatePerson(ctx, q, order, &body.PersonFields)
+	ctx, cancel := s.Cfg().MdCtx(c)
+	defer cancel()
+
+	view, err := s.changeOrder(ctx, s.Logger(c), orderEdit{
+		orderID: body.ID,
+		guard:   s.requireEditable,
+		change: func(ctx context.Context, tx *sql.Tx, order database.GetOrderByIdRow) error {
+			return s.updatePerson(ctx, tx, order, &body.PersonFields)
 		},
-	)
+	})
+	if err != nil {
+		return adminUpdatePersonError(err)
+	}
+
+	return api.Success(c, view)
+}
+
+func adminUpdatePersonError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotEditable), errors.Is(err, ErrKeyTaken):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrInvalidPerson):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
 }
 
 func (s server) updatePerson(
 	ctx context.Context,
-	q *database.Queries,
+	tx *sql.Tx,
 	order database.GetOrderByIdRow,
 	person *PersonFields,
 ) error {
+	q := database.New(tx)
+
 	sub, form, err := loadSubmissionAndForm(ctx, q, order)
 	if err != nil {
 		return err
@@ -49,10 +73,9 @@ func (s server) updatePerson(
 		return err
 	}
 
-	err = person.normalizeAndValidate(personRules{
-		catalog: s.catalog,
+	err = person.applyRules(personRules{
+		catalog: s.Catalog(),
 		idType:  idType,
-		form:    form,
 		now:     api.Now(),
 		stored: travelDates{
 			arrival:   sub.ArrivalDate,
@@ -63,11 +86,95 @@ func (s server) updatePerson(
 		return err
 	}
 
-	if err := requireFreeKey(ctx, q, form.ID, *person, order.ID); err != nil {
+	if err := requireFreeKey(
+		ctx,
+		q,
+		person.key(form.ID),
+		order.ID,
+	); err != nil {
 		return err
 	}
 
-	err = q.UpdateSubmission(ctx, database.UpdateSubmissionParams{
+	params := updateSubmissionParams(sub.ID, person)
+	keepHiddenSections(&params, sub, form)
+
+	if err := q.UpdateSubmission(ctx, params); err != nil {
+		return fmt.Errorf(
+			"update submission of order %s: %w",
+			api.UUIDString(order.ID),
+			err,
+		)
+	}
+
+	if person.Email == sub.Email {
+		return nil
+	}
+
+	return s.replaceLink(ctx, tx, order)
+}
+
+// replaceLink stops the order's current link, which went to the old email, and
+// queues the confirmation that carries the new one.
+func (s server) replaceLink(
+	ctx context.Context,
+	tx *sql.Tx,
+	order database.GetOrderByIdRow,
+) error {
+	ref := tokenRef{key: s.Cfg().Registration.TokenKey, orderID: order.ID}
+
+	_, err := nextToken(ctx, database.New(tx), ref, order.TokenVersion)
+	if err != nil {
+		return err
+	}
+
+	orderID, err := api.UUIDFromBytes(order.ID)
+	if err != nil {
+		return err
+	}
+
+	err = s.Jobs().InsertConfirmationTx(
+		ctx,
+		tx,
+		orderID,
+		ConfirmationRegistered,
+	)
+	if err != nil {
+		return fmt.Errorf("queue confirmation of order %s: %w", orderID, err)
+	}
+
+	return nil
+}
+
+// keepHiddenSections keeps what the submission holds in the sections the form
+// no longer shows, since staff can't see them in the edit form.
+func keepHiddenSections(
+	params *database.UpdateSubmissionParams,
+	sub database.Submission,
+	form database.Form,
+) {
+	if !form.ShowArrivalAndDeparture {
+		params.ArrivalDate = sub.ArrivalDate
+		params.DepartureDate = sub.DepartureDate
+	}
+
+	if !form.ShowInsurance {
+		params.InsuranceProvider = sub.InsuranceProvider
+		params.InsurancePolicyNumber = sub.InsurancePolicyNumber
+	}
+
+	if !form.ShowEmergencyContact {
+		params.EmergencyContactName = sub.EmergencyContactName
+		params.EmergencyContactPhone = sub.EmergencyContactPhone
+		params.EmergencyContactCountryCode = sub.EmergencyContactCountryCode
+		params.EmergencyContactEmail = sub.EmergencyContactEmail
+	}
+}
+
+func updateSubmissionParams(
+	submissionID []byte,
+	person *PersonFields,
+) database.UpdateSubmissionParams {
+	return database.UpdateSubmissionParams{
 		FirstName:             person.FirstName,
 		LastName:              person.LastName,
 		DocumentNumber:        person.DocumentNumber,
@@ -85,13 +192,14 @@ func (s server) updatePerson(
 			person.EmergencyContactCountryCode,
 		),
 		EmergencyContactEmail: nullString(person.EmergencyContactEmail),
-		ID:                    sub.ID,
-	})
-	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		SearchText: SearchText(
+			person.FirstName,
+			person.LastName,
+			person.DocumentNumber,
+			person.Email,
+		),
+		ID: submissionID,
 	}
-
-	return nil
 }
 
 // staffIDType is activeIDType, except that the stored id type stays usable
@@ -103,10 +211,9 @@ func staffIDType(
 		return activeIDType(ctx, q, id)
 	}
 
-	// Does not check for active
 	idType, err := q.GetIdTypeById(ctx, stored)
 	if err != nil {
-		return database.IDType{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return database.IDType{}, fmt.Errorf("load stored id type: %w", err)
 	}
 
 	return idType, nil
@@ -115,17 +222,16 @@ func staffIDType(
 func requireFreeKey(
 	ctx context.Context,
 	q *database.Queries,
-	formID []byte,
-	person PersonFields,
+	key database.GetRegistrationByKeyParams,
 	orderID []byte,
 ) error {
-	holder, found, err := findRegistration(ctx, q, person.key(formID))
+	holder, found, err := findRegistration(ctx, q, key)
 	if err != nil || !found {
 		return err
 	}
 
 	if !bytes.Equal(holder.OrderID, orderID) {
-		return api.Error(api.ErrorTypeConflict, nil)
+		return ErrKeyTaken
 	}
 
 	return nil

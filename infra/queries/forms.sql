@@ -22,7 +22,6 @@ WHERE id = ?
 LIMIT 1;
 
 -- name: GetVisibleFormById :one
--- Public-facing: 404s at the query level if the form has been disabled.
 SELECT *
 FROM forms
 WHERE

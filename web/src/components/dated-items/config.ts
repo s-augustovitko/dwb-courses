@@ -7,7 +7,6 @@ export type DatedItemConfig = {
   activeParam: string;
   title: string;
 
-  // labels
   singular: string;
   plural: string;
 };

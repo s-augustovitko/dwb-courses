@@ -1,5 +1,5 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import {
   Input,
@@ -19,8 +19,7 @@ import {
   optionalText,
   parseMoneyToCents,
 } from "~/utils";
-import { useStaffAction } from "./staffAction";
-import type { ActionProps } from "./types";
+import { type ActionProps, sameRegistration } from "./types";
 
 const METHOD_OPTIONS = manualPaymentMethods.map((value) => ({
   value,
@@ -38,94 +37,107 @@ const paymentSchema = (balanceCents: number, currencyCode: string) =>
     note: multilineText(500),
   });
 
-type PaymentSchema = v.InferInput<ReturnType<typeof paymentSchema>>;
+type Payment = v.InferOutput<ReturnType<typeof paymentSchema>>;
 
-export const PaymentModal: Component<ActionProps> = (props) => {
-  const send = useStaffAction(props);
-  const schema = () =>
-    paymentSchema(props.reg.balanceCents, props.reg.currencyCode);
+const paymentPayload = (payment: Payment) => ({
+  method: payment.method,
+  amountCents: parseMoneyToCents(payment.amount),
+  note: payment.note || null,
+  providerReference: payment.providerReference || null,
+});
 
-  const [form, { Form, Field }] = createForm<PaymentSchema>({
-    validate: (values) => valiForm<PaymentSchema>(schema())(values),
-    validateOn: "change",
-  });
+export const PaymentModal: Component<ActionProps> = (props) => (
+  <Show when={props.open}>
+    <PaymentForm {...props} />
+  </Show>
+);
 
-  createEffect(() => {
-    if (props.open) {
-      const initialValues: PaymentSchema = {
-        method: "CASH",
-        amount: centsToDecimal(props.reg.balanceCents),
+const PaymentForm: Component<ActionProps> = (props) => {
+  // Built for the registration as it is when the modal opens.
+  const reg = createMemo(() => props.reg, { equals: sameRegistration });
+  const form = createMemo(() =>
+    createForm({
+      schema: paymentSchema(reg().balanceCents, reg().currencyCode),
+      initialInput: {
+        method: "CASH" as const,
+        amount: centsToDecimal(reg().balanceCents),
         providerReference: "",
         note: "",
-      };
-      reset(form, { initialValues });
-    }
-  });
-
-  async function submit(values: PaymentSchema) {
-    const parsed = v.parse(schema(), values);
-    await send("/payments", Method.POST, {
-      method: parsed.method,
-      amountCents: parseMoneyToCents(parsed.amount),
-      note: parsed.note || null,
-      providerReference: parsed.providerReference || null,
-    });
-  }
+      },
+      validate: "change",
+    }),
+  );
 
   return (
-    <Form onSubmit={submit}>
+    <Form
+      of={form()}
+      onSubmit={(output) =>
+        props.onSave("/payments", Method.POST, {
+          ...paymentPayload(output),
+          expectedPaidCents: reg().paidCents,
+        })
+      }
+    >
       <Modal
-        open={props.open}
+        open
         title="Registrar pago"
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel="Registrar"
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="method">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["method"]}>
+          {(field) => (
             <Select
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Método"
               options={METHOD_OPTIONS}
             />
           )}
         </Field>
-        <Field name="amount">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["amount"]}>
+          {(field) => (
             <MoneyInput
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label={`Monto (${props.reg.currencyCode})`}
             />
           )}
         </Field>
-        <Field name="providerReference">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["providerReference"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label="Referencia (opcional)"
             />
           )}
         </Field>
-        <Field name="note">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["note"]}>
+          {(field) => (
             <TextArea
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label="Nota (opcional)"
             />
           )}

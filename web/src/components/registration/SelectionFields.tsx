@@ -1,196 +1,118 @@
 import {
   Field,
   type FormStore,
-  getValue,
-  getValues,
-  setValue,
-} from "@modular-forms/solid";
-import dayjs from "dayjs";
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  Show,
-} from "solid-js";
-import { HintIcon, RadioGroup, Select, SwitchGroup } from "~/components/global";
-import {
-  dietaryOptions,
-  type PublicCurrency,
-  type PublicForm,
-  type PublicOption,
-} from "~/models";
-import { formatDateTime, toggleValue } from "~/utils";
+  getInput,
+  reset,
+  setInput,
+  validate,
+} from "@formisch/solid/v2";
+import { type Component, createMemo, createStore, For, Show } from "solid-js";
+import { HintIcon, RadioGroup, Select } from "~/components/global";
+import { dietaryOptions, type PublicCurrency, type PublicForm } from "~/models";
+import { idsForMode, OptionList } from "./OptionList";
 import { OrderTable } from "./OrderTable";
-import {
-  discountHint,
-  estimateOrder,
-  isPriced,
-  toSwitchOption,
-} from "./pricing";
-import type { SelectionValues } from "./validation";
+import { discountHint, estimateOrder } from "./pricing";
+import type { SelectionSchema } from "./validation";
+
+type ListName = "sessionIds" | "mealIds";
+
+const LIST_NAMES: ListName[] = ["sessionIds", "mealIds"];
+const MODE_FIELD = { sessionIds: "sessionMode", mealIds: "mealMode" } as const;
 
 type Props = {
-  of: FormStore<SelectionValues>;
+  of: FormStore<SelectionSchema>;
   form: PublicForm;
   currencies: PublicCurrency[];
 };
 
-type Mode = "NONE" | "ALL" | "DAY" | "EACH";
-
-const dayKey = (option: PublicOption) =>
-  dayjs(option.date).format("YYYY-MM-DD");
-
-const MODE_PLACEHOLDER = { value: "", label: "Seleccione...", disabled: true };
-
-const OptionList: Component<{
-  of: FormStore<SelectionValues>;
-  name: string;
-  modeName: "sessionMode" | "mealMode";
-  label: string;
-  modes: { value: Mode; label: string }[];
-  withTime: boolean;
-  options: PublicOption[];
-  chosen: string[];
-  currencyCode: string;
-  error?: string;
-  onChange: (ids: string[]) => void;
-}> = (props) => {
-  const mode = () => (getValue(props.of, props.modeName) ?? "") as Mode | "";
-  const [days, setDays] = createSignal<string[]>([]);
-
-  const switches = createMemo(() =>
-    props.options.map((option) =>
-      toSwitchOption(option, props.currencyCode, props.withTime),
-    ),
-  );
-
-  const priced = createMemo(() =>
-    props.options.filter((option) => isPriced(option, props.currencyCode)),
-  );
-
-  const dayOptions = createMemo(() =>
-    [...new Set(priced().map(dayKey))].map((key) => {
-      const sessions = priced().filter((option) => dayKey(option) === key);
-      return {
-        value: key,
-        label: formatDateTime(sessions[0].date, "LL"),
-        subtitle: `${sessions.length} ${sessions.length === 1 ? "sesión" : "sesiones"}`,
-      };
-    }),
-  );
-
-  const target = () => {
-    switch (mode()) {
-      case "":
-      case "NONE":
-        return [];
-      case "ALL":
-        return priced().map((option) => option.id);
-      case "DAY":
-        return priced()
-          .filter((option) => days().includes(dayKey(option)))
-          .map((option) => option.id);
-      case "EACH":
-        return undefined;
-    }
-  };
-
-  createEffect(() => {
-    const ids = target();
-    const unchanged =
-      ids?.length === props.chosen.length &&
-      ids.every((id) => props.chosen.includes(id));
-    if (ids && !unchanged) props.onChange(ids);
-  });
-
-  return (
-    <>
-      <Field of={props.of} name={props.modeName}>
-        {(field, fieldProps) => (
-          <Select
-            {...fieldProps}
-            value={field.value}
-            error={
-              field.error ||
-              (mode() === "NONE" || mode() === "ALL" ? props.error : undefined)
-            }
-            required
-            label={props.label}
-            options={[MODE_PLACEHOLDER, ...props.modes]}
-          />
-        )}
-      </Field>
-
-      <Show when={mode() === "DAY"}>
-        <SwitchGroup
-          name={`${props.name}Days`}
-          label="Días"
-          error={props.error}
-          value={days()}
-          options={dayOptions()}
-          onChange={(e) => setDays(toggleValue(days(), e.currentTarget))}
-        />
-      </Show>
-
-      <Show when={mode() === "EACH"}>
-        <SwitchGroup
-          name={props.name}
-          error={props.error}
-          value={props.chosen}
-          options={switches()}
-          onChange={(e) =>
-            props.onChange(toggleValue(props.chosen, e.currentTarget))
-          }
-        />
-      </Show>
-    </>
-  );
-};
-
 export const SelectionFields: Component<Props> = (props) => {
-  // Read before the fields mount, e.g. by the subtotal on the first render.
-  const evenUnmounted = { shouldActive: false };
   const currencyCode = () =>
-    getValue(props.of, "currencyCode", evenUnmounted) ?? "";
-  const sessionIds = () =>
-    getValue(props.of, "sessionIds", evenUnmounted) ?? [];
-  const mealIds = () => getValue(props.of, "mealIds", evenUnmounted) ?? [];
+    getInput(props.of, { path: ["currencyCode"] }) ?? "";
+  const mealIds = () => getInput(props.of, { path: ["mealIds"] }) ?? [];
 
   const mealsChosen = () =>
     props.form.disableMealSelection
       ? props.form.meals.length > 0
       : mealIds().length > 0;
 
-  const estimate = createMemo(() =>
-    estimateOrder(props.form, {
-      currencyCode: currencyCode(),
-      sessionIds: sessionIds(),
-      mealIds: mealIds(),
-      donationText: getValue(props.of, "donationText", evenUnmounted) ?? "",
-      overrides: getValues(props.of, evenUnmounted).overrides,
-    }),
-  );
+  const estimate = createMemo(() => {
+    const input = getInput(props.of);
+    return estimateOrder(props.form, {
+      currencyCode: input.currencyCode ?? "",
+      sessionIds: input.sessionIds ?? [],
+      mealIds: input.mealIds ?? [],
+      donationText: input.donationText ?? "",
+      overrides: input.overrides,
+    });
+  });
 
   const order = () => estimate().order;
 
+  // The days picked in the "Por días" mode, per list.
+  const [days, setDays] = createStore<Record<ListName, string[]>>({
+    sessionIds: [],
+    mealIds: [],
+  });
+
+  const optionsOf = (name: ListName) =>
+    name === "sessionIds" ? props.form.sessions : props.form.meals;
+  const modeOf = (name: ListName) =>
+    getInput(props.of, { path: [MODE_FIELD[name]] }) ?? "";
+
+  function setItems(name: ListName, ids: string[]) {
+    // Writing marks the list edited, which reveals its error; skip a write that changes nothing.
+    const current = getInput(props.of, { path: [name] }) ?? [];
+    if (ids.join() === current.join()) return;
+    setInput(props.of, { path: [name], input: ids });
+    validate(props.of);
+  }
+
+  // A mode other than "one by one" selects the items itself, which is not an edit of the list.
+  function handleModeChange(name: ListName, mode: string) {
+    const ids = idsForMode(mode, days[name], optionsOf(name), currencyCode());
+    if (!ids) return;
+    reset(props.of, { path: [name], initialInput: ids });
+    validate(props.of);
+  }
+
+  function handleDaysChange(name: ListName, picked: string[]) {
+    setDays((draft) => {
+      draft[name].splice(0, draft[name].length, ...picked);
+    });
+    setItems(
+      name,
+      idsForMode(modeOf(name), picked, optionsOf(name), currencyCode()) ?? [],
+    );
+  }
+
+  // Prices differ per currency, so a new currency starts the selection over.
+  function handleCurrencyChange(code: string) {
+    for (const name of LIST_NAMES) {
+      setItems(
+        name,
+        idsForMode(modeOf(name), days[name], optionsOf(name), code) ?? [],
+      );
+    }
+  }
+
   return (
     <>
-      <Field of={props.of} name="currencyCode">
-        {(field, fieldProps) => (
-          <Show
-            when={props.currencies.length > 1}
-            fallback={
-              <p class="mb-4">
-                Moneda: <strong>{props.currencies[0]?.displayName}</strong>
-              </p>
-            }
-          >
+      <Show
+        when={props.currencies.length > 1}
+        fallback={
+          <p class="mb-4">
+            Moneda: <strong>{props.currencies[0]?.displayName}</strong>
+          </p>
+        }
+      >
+        <Field of={props.of} path={["currencyCode"]}>
+          {(field) => (
             <Select
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={props.of.isSubmitted}
               required
               label="Moneda"
               options={props.currencies.map((currency) => ({
@@ -198,17 +120,16 @@ export const SelectionFields: Component<Props> = (props) => {
                 label: currency.displayName,
               }))}
               onChange={(event) => {
-                fieldProps.onChange(event);
-                setValue(props.of, "sessionIds", []);
-                setValue(props.of, "mealIds", []);
+                field.props.onChange(event);
+                handleCurrencyChange(event.currentTarget.value);
               }}
             />
-          </Show>
-        )}
-      </Field>
+          )}
+        </Field>
+      </Show>
 
       <Show when={!props.form.disableSessionSelection}>
-        <Field of={props.of} name="sessionIds" type="string[]">
+        <Field of={props.of} path={["sessionIds"]}>
           {(field) => (
             <OptionList
               of={props.of}
@@ -222,10 +143,14 @@ export const SelectionFields: Component<Props> = (props) => {
               ]}
               withTime
               options={props.form.sessions}
-              chosen={field.value ?? []}
+              chosen={field.input ?? []}
+              days={days.sessionIds}
               currencyCode={currencyCode()}
-              error={field.error}
-              onChange={(ids) => setValue(props.of, "sessionIds", ids)}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              onModeChange={(mode) => handleModeChange("sessionIds", mode)}
+              onDaysChange={(picked) => handleDaysChange("sessionIds", picked)}
+              onChange={(ids) => setItems("sessionIds", ids)}
             />
           )}
         </Field>
@@ -234,7 +159,7 @@ export const SelectionFields: Component<Props> = (props) => {
       <Show
         when={!props.form.disableMealSelection && props.form.meals.length > 0}
       >
-        <Field of={props.of} name="mealIds" type="string[]">
+        <Field of={props.of} path={["mealIds"]}>
           {(field) => (
             <OptionList
               of={props.of}
@@ -248,22 +173,28 @@ export const SelectionFields: Component<Props> = (props) => {
               ]}
               withTime={false}
               options={props.form.meals}
-              chosen={field.value ?? []}
+              chosen={field.input ?? []}
+              days={days.mealIds}
               currencyCode={currencyCode()}
-              error={field.error}
-              onChange={(ids) => setValue(props.of, "mealIds", ids)}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              onModeChange={(mode) => handleModeChange("mealIds", mode)}
+              onDaysChange={(picked) => handleDaysChange("mealIds", picked)}
+              onChange={(ids) => setItems("mealIds", ids)}
             />
           )}
         </Field>
       </Show>
 
       <Show when={mealsChosen()}>
-        <Field of={props.of} name="dietaryPreference">
-          {(field, fieldProps) => (
+        <Field of={props.of} path={["dietaryPreference"]}>
+          {(field) => (
             <RadioGroup
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={props.of.isSubmitted}
               required
               label="Preferencia de comida"
               options={dietaryOptions}
@@ -277,11 +208,11 @@ export const SelectionFields: Component<Props> = (props) => {
       <OrderTable order={order()} totalLabel="Total estimado" summary />
 
       <div class="notification is-light">
-        <For each={estimate().missed}>
+        <For each={estimate().missed} keyed={(missed) => missed.discount.id}>
           {(missed) => (
             <p class="help is-warning icon-text">
-              <span>{discountHint(missed, currencyCode())}</span>
-              <HintIcon hint={missed.discount.hintText} />
+              <span>{discountHint(missed(), currencyCode())}</span>
+              <HintIcon hint={missed().discount.hintText} />
             </p>
           )}
         </For>

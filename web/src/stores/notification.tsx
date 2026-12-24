@@ -1,70 +1,47 @@
 import {
   createContext,
+  createStore,
   createUniqueId,
   type ParentProps,
   useContext,
 } from "solid-js";
-import { createStore } from "solid-js/store";
 
-export type NotificationItem = {
+type NotificationItem = {
   id: string;
   title: string;
   type: "info" | "warning" | "error";
 };
 
+const VISIBLE_MS = 5000;
+
 function createNotificationStore() {
-  const [store, setStore] = createStore<NotificationItem[]>([]);
+  const [items, setItems] = createStore<NotificationItem[]>([]);
 
   function removeItem(id: string) {
-    setStore((items) => items.filter((i) => i.id !== id));
+    setItems((list) => list.filter((item) => item.id !== id));
   }
 
-  function addItem(item: Omit<NotificationItem, "id">) {
+  function addItem(title: string, type: NotificationItem["type"]) {
     const id = createUniqueId();
-
-    const notification: NotificationItem = {
-      id,
-      ...item,
-    };
-
-    setStore(store.length, notification);
-
-    setTimeout(() => {
-      removeItem(id);
-    }, 5000);
-
+    setItems((list) => {
+      list.push({ id, title, type });
+    });
+    setTimeout(() => removeItem(id), VISIBLE_MS);
     return id;
   }
 
   return {
     getItems(): NotificationItem[] {
-      return store;
+      return items;
     },
-    removeItem(id: string) {
-      removeItem(id);
-    },
-    info(title: string) {
-      return addItem({
-        title,
-        type: "info",
-      });
-    },
-    warning(title: string) {
-      return addItem({
-        title,
-        type: "warning",
-      });
-    },
-    error(title: string) {
-      return addItem({
-        title,
-        type: "error",
-      });
-    },
+    removeItem,
+    info: (title: string) => addItem(title, "info"),
+    warning: (title: string) => addItem(title, "warning"),
+    error: (title: string) => addItem(title, "error"),
   };
 }
 
-type NotificationStore = ReturnType<typeof createNotificationStore>;
+export type NotificationStore = ReturnType<typeof createNotificationStore>;
 
 const NotificationContext = createContext<NotificationStore>();
 
@@ -72,20 +49,10 @@ export function NotificationProvider(props: ParentProps) {
   const store = createNotificationStore();
 
   return (
-    <NotificationContext.Provider value={store}>
-      {props.children}
-    </NotificationContext.Provider>
+    <NotificationContext value={store}>{props.children}</NotificationContext>
   );
 }
 
 export function useNotifications(): NotificationStore {
-  const ctx = useContext(NotificationContext);
-
-  if (!ctx) {
-    throw new Error(
-      "useNotifications must be used within a NotificationProvider",
-    );
-  }
-
-  return ctx;
+  return useContext(NotificationContext);
 }

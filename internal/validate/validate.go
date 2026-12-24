@@ -42,7 +42,7 @@ type CurrencyCodeField struct {
 	Code string `json:"code" uri:"code" validate:"required,iso4217"`
 }
 
-// PriceField is a currencyCode and amountCents fields.
+// PriceField is an amount in cents in one currency.
 type PriceField struct {
 	CurrencyCode string `json:"currencyCode" validate:"required,iso4217"`
 	AmountCents  int64  `json:"amountCents"  validate:"min=0,max=100000000"`

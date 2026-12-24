@@ -1,6 +1,8 @@
 package discount
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -35,7 +37,7 @@ func (s server) List(c fiber.Ctx) error {
 		},
 	)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list discounts of form %s: %w", params.FormID, err)
 	}
 
 	prices, err := q.ListDiscountPricesByForm(
@@ -46,7 +48,11 @@ func (s server) List(c fiber.Ctx) error {
 		},
 	)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf(
+			"list discount prices of form %s: %w",
+			params.FormID,
+			err,
+		)
 	}
 
 	byItem := pricing.DiscountPrices(prices)

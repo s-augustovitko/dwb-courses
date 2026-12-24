@@ -3,6 +3,7 @@ package registration
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -10,8 +11,7 @@ import (
 	"dwb-courses/internal/database"
 )
 
-// orderByToken resolves a bearer token to its order;
-// unknown tokens are not found.
+// orderByToken resolves a bearer token; an unknown token is not found.
 func orderByToken(
 	ctx context.Context,
 	q *database.Queries,
@@ -24,8 +24,8 @@ func orderByToken(
 			Valid:  true,
 		})
 	if err != nil {
-		return database.GetOrderByIdRow{}, api.Error(
-			api.ErrorTypeFromSQL(err),
+		return database.GetOrderByIdRow{}, fmt.Errorf(
+			"load order by token: %w",
 			err,
 		)
 	}
@@ -33,8 +33,7 @@ func orderByToken(
 	return database.GetOrderByIdRow(row), nil
 }
 
-// lockByToken takes the per-order lock for a bearer token,
-// so changes never overlap an online payment.
+// lockByToken takes the order's lock so changes never overlap a payment.
 func (s server) lockByToken(c fiber.Ctx, token string) (func(), error) {
 	ctx, cancel := s.Cfg().SmCtx(c)
 	defer cancel()
@@ -46,7 +45,7 @@ func (s server) lockByToken(c fiber.Ctx, token string) (func(), error) {
 
 	orderID := api.UUIDString(row.ID)
 
-	return s.locks.lock(orderID), nil
+	return s.locks.Lock(orderID), nil
 }
 
 type formLoader func(ctx context.Context, id []byte) (database.Form, error)
@@ -56,14 +55,13 @@ func loadSubmission(
 ) (database.Submission, error) {
 	sub, err := q.GetSubmissionById(ctx, order.SubmissionID)
 	if err != nil {
-		return database.Submission{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return database.Submission{}, fmt.Errorf("load submission: %w", err)
 	}
 
 	return sub, nil
 }
 
-// loadSubmissionAndForm loads the order's submission and its form, enabled or
-// not.
+// loadSubmissionAndForm loads the order's submission and form, even disabled.
 func loadSubmissionAndForm(
 	ctx context.Context, q *database.Queries, order database.GetOrderByIdRow,
 ) (database.Submission, database.Form, error) {
@@ -91,10 +89,8 @@ func loadWithForm(
 
 	form, err := loadForm(ctx, sub.FormID)
 	if err != nil {
-		return database.Submission{}, database.Form{}, api.Error(
-			api.ErrorTypeFromSQL(err),
-			err,
-		)
+		return database.Submission{}, database.Form{}, fmt.Errorf(
+			"load form: %w", err)
 	}
 
 	return sub, form, nil

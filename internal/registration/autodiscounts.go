@@ -2,27 +2,20 @@ package registration
 
 import (
 	"context"
-	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
-	"dwb-courses/internal/api"
 	"dwb-courses/internal/database"
-)
-
-// Discount types as stored in discounts.discount_type; only OTHER is applied by
-// staff.
-const (
-	discountTypeOther         = "OTHER"
-	discountTypeMealsIncluded = "MEALS_INCLUDED"
-)
-
-var errDiscountsExceedItems = errors.New(
-	"discounts exceed the sessions and meals subtotal",
+	"dwb-courses/internal/discount"
 )
 
 func isAutomatic(discountType string) bool {
-	return discountType != discountTypeOther
+	return discount.Type(discountType) != discount.TypeOther
+}
+
+func isMealsIncluded(discountType string) bool {
+	return discount.Type(discountType) == discount.TypeMealsIncluded
 }
 
 type qualification struct {
@@ -32,22 +25,21 @@ type qualification struct {
 
 func (q qualification) allowsDiscountType(discountType string) bool {
 	return q.allSessions &&
-		(discountType != discountTypeMealsIncluded || q.hasMeals)
+		(!isMealsIncluded(discountType) || q.hasMeals)
 }
 
-// syncAutomaticDiscounts keeps automatic lines while every session is selected
-// (a granted early bird survives late edits), drops them otherwise and adds
-// newly eligible ones. OTHER lines are never touched.
+// syncAutomaticDiscounts keeps automatic lines while every session stays
+// selected (an early bird survives edits) and adds newly eligible ones.
 func syncAutomaticDiscounts(
 	ctx context.Context,
 	q *database.Queries,
-	form database.Form,
-	sub database.Submission,
-	order orderRef,
+	reg registrationRef,
 ) error {
+	form, sub, order := reg.form, reg.sub, reg.order
+
 	lines, err := q.ListOrderDiscountLines(ctx, order.id)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list discount lines: %w", err)
 	}
 
 	qualifies, err := selectionQualifies(ctx, q, form, sub.ID)
@@ -55,26 +47,30 @@ func syncAutomaticDiscounts(
 		return err
 	}
 
-	kept := make(map[uuid.UUID]bool, len(lines))
+	// Keyed by the raw discount id.
+	kept := make(map[string]bool, len(lines))
 
 	for _, line := range lines {
 		if !isAutomatic(line.DiscountType) {
 			continue
 		}
 
-		if err := reconcileLine(
-			ctx,
-			q,
-			order.id,
-			line,
-			qualifies,
-			kept,
-		); err != nil {
+		if !qualifies.allowsDiscountType(line.DiscountType) {
+			if err := q.DeleteOrderDiscountItem(ctx, line.ID); err != nil {
+				return fmt.Errorf("delete discount line: %w", err)
+			}
+
+			continue
+		}
+
+		kept[string(line.DiscountID)] = true
+
+		if err := refreshMealsIncluded(ctx, q, order.id, line); err != nil {
 			return err
 		}
 	}
 
-	if err := addEligibleDiscounts(ctx, q, form, sub, order, kept); err != nil {
+	if err := addEligibleDiscounts(ctx, q, reg, kept); err != nil {
 		return err
 	}
 
@@ -85,25 +81,14 @@ func syncAutomaticDiscounts(
 	return requireDiscountsWithinItems(ctx, q, order.id)
 }
 
-func reconcileLine(
+// refreshMealsIncluded sets a kept MEALS_INCLUDED line to the meals' total.
+func refreshMealsIncluded(
 	ctx context.Context,
 	q *database.Queries,
 	orderID []byte,
 	line database.ListOrderDiscountLinesRow,
-	qualifies qualification,
-	kept map[uuid.UUID]bool,
 ) error {
-	if !qualifies.allowsDiscountType(line.DiscountType) {
-		if err := q.DeleteOrderDiscountItem(ctx, line.ID); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
-		}
-
-		return nil
-	}
-
-	kept[api.UUIDFromBytes(line.DiscountID)] = true
-
-	if line.DiscountType != discountTypeMealsIncluded {
+	if !isMealsIncluded(line.DiscountType) {
 		return nil
 	}
 
@@ -132,7 +117,7 @@ func setDiscountAmount(
 		},
 	)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("update discount line: %w", err)
 	}
 
 	return nil
@@ -156,7 +141,7 @@ func selectionQualifies(
 		},
 	)
 	if err != nil {
-		return qualification{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return qualification{}, fmt.Errorf("count unselected sessions: %w", err)
 	}
 
 	// Sessions deactivated after the registration still count as selected.
@@ -166,85 +151,45 @@ func selectionQualifies(
 	}, nil
 }
 
-func mealSnapshotsTotal(
-	ctx context.Context,
-	q *database.Queries,
-	orderID []byte,
-) (int64, error) {
-	meals, err := q.ListOrderMealItems(ctx, orderID)
-	if err != nil {
-		return 0, api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	var total int64
-	for _, meal := range meals {
-		total += meal.UnitPriceCents
-	}
-
-	return total, nil
-}
-
-func itemsSubtotal(
-	ctx context.Context,
-	q *database.Queries,
-	orderID []byte,
-) (int64, error) {
-	sessions, err := q.ListOrderSessionItems(ctx, orderID)
-	if err != nil {
-		return 0, api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	total, err := mealSnapshotsTotal(ctx, q, orderID)
-	if err != nil {
-		return 0, err
-	}
-
-	for _, session := range sessions {
-		total += session.UnitPriceCents
-	}
-
-	return total, nil
-}
-
 func addEligibleDiscounts(
 	ctx context.Context,
 	q *database.Queries,
-	form database.Form,
-	sub database.Submission,
-	order orderRef,
-	kept map[uuid.UUID]bool,
+	reg registrationRef,
+	kept map[string]bool,
 ) error {
+	form, sub, order := reg.form, reg.sub, reg.order
+
 	eligible, err := q.ListEligibleDiscountsForSubmission(
 		ctx,
 		database.ListEligibleDiscountsForSubmissionParams{
-			FormID: form.ID, SubmissionID: sub.ID, CurrencyCode: order.currency,
+			FormID:       form.ID,
+			SubmissionID: sub.ID,
+			CurrencyCode: order.currency,
 		},
 	)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list eligible discounts: %w", err)
 	}
 
-	for _, discount := range eligible {
-		if kept[api.UUIDFromBytes(discount.ID)] ||
-			!isAutomatic(discount.DiscountType) {
+	for _, offered := range eligible {
+		if kept[string(offered.ID)] || !isAutomatic(offered.DiscountType) {
 			continue
 		}
 
-		amount := discount.AmountCents
-		if discount.DiscountType == discountTypeMealsIncluded {
+		amount := offered.AmountCents
+		if isMealsIncluded(offered.DiscountType) {
 			if amount, err = mealSnapshotsTotal(ctx, q, order.id); err != nil {
 				return err
 			}
 		}
 
-		err := addDiscountLine(
-			ctx,
-			q,
-			order.id,
-			discount.ID,
-			discount.Name,
-			amount,
-		)
+		err = addDiscountLine(ctx, q, database.CreateOrderDiscountItemParams{
+			ID:           nil,
+			OrderID:      order.id,
+			DiscountID:   offered.ID,
+			NameSnapshot: offered.Name,
+			AmountCents:  amount,
+		})
 		if err != nil {
 			return err
 		}
@@ -253,101 +198,22 @@ func addEligibleDiscounts(
 	return nil
 }
 
+// addDiscountLine stores the discount line; its ID is generated here.
 func addDiscountLine(
 	ctx context.Context,
 	q *database.Queries,
-	orderID, discountID []byte,
-	name string,
-	amount int64,
+	line database.CreateOrderDiscountItemParams,
 ) error {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return api.Error(api.ErrorTypeUnexpected, err)
+		return fmt.Errorf("new discount line id: %w", err)
 	}
 
-	_, err = q.CreateOrderDiscountItem(
-		ctx,
-		database.CreateOrderDiscountItemParams{
-			ID:           id[:],
-			OrderID:      orderID,
-			DiscountID:   discountID,
-			NameSnapshot: name,
-			AmountCents:  amount,
-		},
-	)
+	line.ID = id[:]
+
+	_, err = q.CreateOrderDiscountItem(ctx, line)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	return nil
-}
-
-// capAutomaticDiscounts lowers automatic lines in order so that, with the
-// manual ones, they never exceed
-// sessions+meals (never the donation); a capped line stays capped.
-func capAutomaticDiscounts(
-	ctx context.Context,
-	q *database.Queries,
-	orderID []byte,
-) error {
-	remaining, err := itemsSubtotal(ctx, q, orderID)
-	if err != nil {
-		return err
-	}
-
-	lines, err := q.ListOrderDiscountLines(ctx, orderID)
-	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	for _, line := range lines {
-		if !isAutomatic(line.DiscountType) {
-			remaining -= line.AmountCents
-		}
-	}
-
-	remaining = max(remaining, 0)
-
-	for _, line := range lines {
-		if !isAutomatic(line.DiscountType) {
-			continue
-		}
-
-		amount := min(line.AmountCents, remaining)
-		remaining -= amount
-
-		if err := setDiscountAmount(ctx, q, line, amount); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// requireDiscountsWithinItems rejects manual discounts that would reach into
-// the donation or below zero.
-func requireDiscountsWithinItems(
-	ctx context.Context,
-	q *database.Queries,
-	orderID []byte,
-) error {
-	subtotal, err := itemsSubtotal(ctx, q, orderID)
-	if err != nil {
-		return err
-	}
-
-	lines, err := q.ListOrderDiscountLines(ctx, orderID)
-	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
-	}
-
-	var discounts int64
-	for _, line := range lines {
-		discounts += line.AmountCents
-	}
-
-	if discounts > subtotal {
-		return api.Error(api.ErrorTypeBadRequest, errDiscountsExceedItems)
+		return fmt.Errorf("create discount line: %w", err)
 	}
 
 	return nil

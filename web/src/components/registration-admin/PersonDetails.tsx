@@ -34,16 +34,20 @@ function personRows(reg: StaffRegistration): [string, string][] {
 }
 
 export const PersonDetails: Component<{ reg: StaffRegistration }> = (props) => (
-  <table class="table is-fullwidth">
-    <tbody>
-      <For each={personRows(props.reg)}>
-        {([label, value]) => (
-          <tr>
-            <th class="has-text-weight-semibold">{label}</th>
-            <td class="wrap-anywhere">{value}</td>
-          </tr>
-        )}
-      </For>
-    </tbody>
-  </table>
+  <div class="table-container">
+    <table class="table is-fullwidth">
+      <tbody>
+        <For each={personRows(props.reg)} keyed={([label]) => label}>
+          {(row) => (
+            <tr>
+              <th class="has-text-weight-semibold" scope="row">
+                {row()[0]}
+              </th>
+              <td class="wrap-anywhere">{row()[1]}</td>
+            </tr>
+          )}
+        </For>
+      </tbody>
+    </table>
+  </div>
 );

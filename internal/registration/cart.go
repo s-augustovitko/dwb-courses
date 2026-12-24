@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -49,13 +50,20 @@ type orderLines struct {
 
 const maskedDocumentVisible = 3
 
+// orderRecords are an order with its submission and form.
+type orderRecords struct {
+	order database.GetOrderByIdRow
+	sub   database.Submission
+	form  database.Form
+}
+
 func buildCart(
 	ctx context.Context,
 	q *database.Queries,
-	order database.GetOrderByIdRow,
-	sub database.Submission,
-	form database.Form,
+	rec orderRecords,
+	pendingWindow time.Duration,
 ) (cartResponse, error) {
+	order, sub := rec.order, rec.sub
 	orderID := api.UUIDString(order.ID)
 	formID := api.UUIDString(sub.FormID)
 
@@ -90,13 +98,8 @@ func buildCart(
 		Dietary:        sub.DietaryPreference.String,
 		TotalCents:     order.TotalAmountCents,
 		PaidCents:      order.AmountPaidCents,
-		PaymentPending: paymentPending(order.PaymentPendingAt),
-		OnlinePayable: onlinePayable(
-			order,
-			sub,
-			form,
-			sessions+meals > 0,
-		),
+		PaymentPending: paymentPending(order.PaymentPendingAt, pendingWindow),
+		OnlinePayable:  onlinePayable(rec, sessions+meals > 0, pendingWindow),
 	}, nil
 }
 
@@ -104,10 +107,11 @@ func loadCart(
 	ctx context.Context,
 	q *database.Queries,
 	orderID []byte,
+	pendingWindow time.Duration,
 ) (cartResponse, error) {
 	order, err := q.GetOrderById(ctx, orderID)
 	if err != nil {
-		return cartResponse{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return cartResponse{}, fmt.Errorf("load order: %w", err)
 	}
 
 	sub, form, err := loadSubmissionAndForm(ctx, q, order)
@@ -115,10 +119,11 @@ func loadCart(
 		return cartResponse{}, err
 	}
 
-	return buildCart(ctx, q, order, sub, form)
+	return buildCart(
+		ctx, q, orderRecords{order: order, sub: sub, form: form}, pendingWindow,
+	)
 }
 
-//nolint:funlen // Function is simple enough to understand
 func loadLines(
 	ctx context.Context,
 	q *database.Queries,
@@ -126,80 +131,66 @@ func loadLines(
 ) (orderLines, error) {
 	sessions, err := q.ListOrderSessionItems(ctx, orderID)
 	if err != nil {
-		return orderLines{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return orderLines{}, fmt.Errorf("list order sessions: %w", err)
 	}
 
 	meals, err := q.ListOrderMealItems(ctx, orderID)
 	if err != nil {
-		return orderLines{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return orderLines{}, fmt.Errorf("list order meals: %w", err)
 	}
 
 	discounts, err := q.ListOrderDiscountLines(ctx, orderID)
 	if err != nil {
-		return orderLines{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return orderLines{}, fmt.Errorf("list order discounts: %w", err)
 	}
 
 	donation, err := q.GetOrderDonationItem(ctx, orderID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return orderLines{}, api.Error(api.ErrorTypeFromSQL(err), err)
+		return orderLines{}, fmt.Errorf("load order donation: %w", err)
 	}
 
-	lines := orderLines{
-		Sessions: convertLines(
-			sessions,
-			func(item database.OrderSessionItem) cartLine {
-				return cartLine{
-					Manual:      false,
-					LineID:      api.UUIDString(item.ID),
-					ItemID:      api.UUIDString(item.SessionID),
-					Name:        item.NameSnapshot,
-					AmountCents: item.UnitPriceCents,
-					HintText:    "",
-					CutoffDate:  nil,
-				}
-			},
-		),
-		Meals: convertLines(
-			meals,
-			func(item database.OrderMealItem) cartLine {
-				return cartLine{
-					Manual:      false,
-					LineID:      api.UUIDString(item.ID),
-					ItemID:      api.UUIDString(item.MealID),
-					Name:        item.NameSnapshot,
-					AmountCents: item.UnitPriceCents,
-					HintText:    "",
-					CutoffDate:  nil,
-				}
-			}),
-		Discounts: convertLines(
-			discounts,
-			func(item database.ListOrderDiscountLinesRow) cartLine {
-				return cartLine{
-					Manual:      item.DiscountType == discountTypeOther,
-					LineID:      api.UUIDString(item.ID),
-					ItemID:      api.UUIDString(item.DiscountID),
-					Name:        item.NameSnapshot,
-					AmountCents: item.AmountCents,
-					HintText:    item.HintText,
-					CutoffDate:  cutoffDate(item.CutoffDate),
-				}
-			},
-		),
+	return orderLines{
+		Sessions:      convertLines(sessions, sessionLine),
+		Meals:         convertLines(meals, mealLine),
+		Discounts:     convertLines(discounts, discountLine),
 		DonationCents: donation.AmountCents,
-	}
-
-	return lines, nil
+	}, nil
 }
 
-func cutoffDate(unix sql.NullInt64) *time.Time {
-	if !unix.Valid {
-		return nil
+func sessionLine(item database.OrderSessionItem) cartLine {
+	return cartLine{
+		Manual:      false,
+		LineID:      api.UUIDString(item.ID),
+		ItemID:      api.UUIDString(item.SessionID),
+		Name:        item.NameSnapshot,
+		AmountCents: item.UnitPriceCents,
+		HintText:    "",
+		CutoffDate:  nil,
 	}
+}
 
-	date := api.FromUnix(unix.Int64)
+func mealLine(item database.OrderMealItem) cartLine {
+	return cartLine{
+		Manual:      false,
+		LineID:      api.UUIDString(item.ID),
+		ItemID:      api.UUIDString(item.MealID),
+		Name:        item.NameSnapshot,
+		AmountCents: item.UnitPriceCents,
+		HintText:    "",
+		CutoffDate:  nil,
+	}
+}
 
-	return &date
+func discountLine(item database.ListOrderDiscountLinesRow) cartLine {
+	return cartLine{
+		Manual:      !isAutomatic(item.DiscountType),
+		LineID:      api.UUIDString(item.ID),
+		ItemID:      api.UUIDString(item.DiscountID),
+		Name:        item.NameSnapshot,
+		AmountCents: item.AmountCents,
+		HintText:    item.HintText,
+		CutoffDate:  api.FromNullUnix(item.CutoffDate),
+	}
 }
 
 func convertLines[T any](rows []T, convert func(T) cartLine) []cartLine {

@@ -1,10 +1,26 @@
 import dayjs from "dayjs";
 import * as v from "valibot";
 import { MAX_CENTS } from "./constants";
+import { ISO_4217_CODES } from "./iso4217";
 import { centsToDecimal, parseMoneyToCents } from "./money";
 
 export const REQUIRED = "Este campo es requerido";
-export const maxChars = (max: number) => `Máximo ${max} caracteres`;
+
+/** Backend `max=N` on text: counts code points, as Go counts runes. */
+export const maxCodePoints = (max: number) =>
+  v.check(
+    (text: string) => [...text].length <= max,
+    `Máximo ${max} caracteres`,
+  );
+
+/** Backend `min=N` on text: counts code points, as Go counts runes. */
+export const minCodePoints = (
+  min: number,
+  message = `Mínimo ${min} caracteres`,
+) => v.check((text: string) => [...text].length >= min, message);
+
+// The white space Go's strings.Fields splits on (unicode.IsSpace).
+const GO_SPACE = /[\t\n\v\f\r\u0085\p{Zs}\p{Zl}\p{Zp}]+/u;
 
 // Rejects control characters, line/paragraph separators and bidi controls,
 // like the backend singleline tag.
@@ -30,38 +46,53 @@ export const singleLine = () =>
     "No puede contener saltos de línea ni caracteres especiales",
   );
 
-/** Required single-line text (backend `text`), trimmed on submit. */
+/** Required single-line text (backend `required,trimmed,singleline`), trimmed on submit. */
 export const requiredText = (max: number) =>
   v.pipe(
     v.string(),
     v.trim(),
     v.nonEmpty(REQUIRED),
-    v.maxLength(max, maxChars(max)),
+    maxCodePoints(max),
     singleLine(),
   );
 
 /** Optional single-line text (backend `trimmed,singleline`). */
 export const optionalText = (max: number) =>
-  v.pipe(v.string(), v.trim(), v.maxLength(max, maxChars(max)), singleLine());
+  v.pipe(v.string(), v.trim(), maxCodePoints(max), singleLine());
+
+/** Search text (backend `max=N,trimmed,singleline,maxwords=M`), trimmed. */
+export const searchText = (max: number, maxWords: number) =>
+  v.pipe(
+    optionalText(max),
+    v.check(
+      (text) => text.split(GO_SPACE).filter(Boolean).length <= maxWords,
+      `Máximo ${maxWords} palabras`,
+    ),
+  );
 
 /** Optional text that may span lines (backend `trimmed,multiline`). */
 export const multilineText = (max: number) =>
   v.pipe(
     v.string(),
     v.trim(),
-    v.maxLength(max, maxChars(max)),
+    maxCodePoints(max),
     v.check(isMultiLine, "Contiene caracteres no permitidos"),
   );
 
-/** Required email, trimmed and lowercased (backend `lowercase,email,ascii,max=254`). */
+// Mirrors emailPattern in internal/validate/rules.go.
+const EMAIL_PATTERN =
+  /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])$/;
+const INVALID_EMAIL = "Correo inválido";
+
+/** Required email, trimmed and lowercased (backend `emailaddress,max=254`). */
 export const emailField = () =>
   v.pipe(
     v.string(),
     v.trim(),
     v.toLowerCase(),
     v.nonEmpty(REQUIRED),
-    v.maxLength(254, maxChars(254)),
-    v.email("Correo inválido"),
+    maxCodePoints(254),
+    v.regex(EMAIL_PATTERN, INVALID_EMAIL),
   );
 
 export const optionalEmailField = () =>
@@ -69,11 +100,8 @@ export const optionalEmailField = () =>
     v.string(),
     v.trim(),
     v.toLowerCase(),
-    v.maxLength(254, maxChars(254)),
-    v.check(
-      (text) => text === "" || v.EMAIL_REGEX.test(text),
-      "Correo inválido",
-    ),
+    maxCodePoints(254),
+    v.check((text) => text === "" || EMAIL_PATTERN.test(text), INVALID_EMAIL),
   );
 
 export const priceField = () =>
@@ -118,22 +146,22 @@ export const amountField = (params: {
   );
 };
 
+/** Whether trimmed text is empty or an amount from 0 up to maxCents. */
+export function isOptionalMoney(text: string, maxCents: number): boolean {
+  if (text === "") return true;
+  const cents = parseMoneyToCents(text);
+  return cents !== null && cents <= maxCents;
+}
+
 /** Empty, or an amount from 0 up to maxCents. */
 export const optionalMoneyField = (maxCents: number) =>
   v.pipe(
     v.string(),
     v.trim(),
-    v.check((text) => {
-      if (text === "") return true;
-      const cents = parseMoneyToCents(text);
-      return cents !== null && cents <= maxCents;
-    }, moneyError(maxCents)),
+    v.check((text) => isOptionalMoney(text, maxCents), moneyError(maxCents)),
   );
 
-export const pricesField = () =>
-  v.record(v.pipe(v.string(), v.regex(/^[A-Z]{3}$/)), priceField());
-
-/** Backend `daterange`: within a year and a day of now, either way. */
+/** Like inDateRange in internal/validate/rules.go: within a year and a day of now, either way. */
 export function isInDateRange(value: string): boolean {
   const date = dayjs(value);
   const now = dayjs();
@@ -148,11 +176,29 @@ export const DATE_RANGE_MESSAGE =
 
 export const isValidDate = (value: string) => dayjs(value).isValid();
 
-/** Required date within the backend `daterange` window. */
-export const requiredDate = () =>
+/** Required date in that window (backend `validate.CheckDate`); the edited item may keep its saved one. */
+export const requiredDate = (savedDate = "") =>
   v.pipe(
     v.string(),
     v.nonEmpty(REQUIRED),
     v.check(isValidDate, "Fecha inválida"),
-    v.check(isInDateRange, DATE_RANGE_MESSAGE),
+    v.check(
+      (value) => value === savedDate || isInDateRange(value),
+      DATE_RANGE_MESSAGE,
+    ),
+  );
+
+/** Backend `iso4217`: an active ISO 4217 code, e.g. PEN. */
+export const currencyCode = (message?: string) =>
+  v.pipe(
+    v.string(),
+    v.check((code) => ISO_4217_CODES.has(code), message),
+  );
+
+/** Ids of the chosen sessions or meals (backend `unique,max=100`). */
+export const itemIdsField = () =>
+  v.pipe(
+    v.array(v.string()),
+    v.maxLength(100, "Máximo 100 elementos"),
+    v.check((ids) => new Set(ids).size === ids.length, "No se pueden repetir"),
   );

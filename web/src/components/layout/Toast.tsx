@@ -10,12 +10,14 @@ export const Toast: Component = () => {
         {(item) => (
           <div
             role="alert"
-            class="notification"
-            classList={{
-              "is-info": item.type === "info",
-              "is-warning": item.type === "warning",
-              "is-danger": item.type === "error",
-            }}
+            class={[
+              "notification",
+              {
+                "is-info": item.type === "info",
+                "is-warning": item.type === "warning",
+                "is-danger": item.type === "error",
+              },
+            ]}
             onClick={() => notifications.removeItem(item.id)}
           >
             <button class="delete" type="button" aria-label="Cerrar" />

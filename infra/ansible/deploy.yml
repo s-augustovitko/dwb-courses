@@ -5,6 +5,8 @@
   vars:
     secrets: "{{ home }}/app/secrets"
     units: "{{ home }}/.config/containers/systemd"
+    # Units and config of the running release (incoming) and of the one before (previous)
+    release: "{{ home }}/app/release"
     all_unit_files: "{{ query('fileglob', playbook_dir ~ '/../systemd/*') }}"
     unit_files: "{{ all_unit_files if litestream else all_unit_files | reject('search', '/litestream[^/]*$') | list }}"
     litestream_required:
@@ -18,7 +20,7 @@
     services: "{{ (['litestream'] if litestream else []) + ['api', 'caddy', 'dozzle'] }}"
     # Relative to the repository. Podman does not strip the quotes of a .env file
     api_env: >-
-      {{ lookup('file', [playbook_dir ~ '/../..', lookup('env', 'APP_ENV_FILE') | default('.' ~ inventory_hostname ~ '.env', true)] | path_join)
+      {{ lookup('file', [playbook_dir ~ '/../..', lookup('env', 'APP_ENV_FILE') | default('env/' ~ inventory_hostname ~ '.env', true)] | path_join)
          | regex_replace('(?m)^([A-Za-z_0-9]+)="(.*)"$', '\1=\2') }}
     # Fixed salt: the file only changes with the password
     dozzle_salt: "{{ ('dozzle' ~ ansible_host) | hash('sha256') | truncate(21, True, '') }}."
@@ -41,100 +43,114 @@
         - { path: "{{ home }}/infra" }
         - { path: "{{ units }}" }
 
-    - name: Secrets
-      ansible.builtin.copy:
-        dest: "{{ secrets }}/{{ item.name }}"
-        content: "{{ item.content }}\n"
-        mode: "0600"
-      no_log: true
-      when: item.name != 'litestream.env' or litestream
-      loop:
-        - name: api.env
-          content: "{{ api_env }}"
-        - name: caddy.env
-          content: |
-            APP_HOST={{ app_host }}
-            MONITOR_HOST={{ monitor_host }}
-            MONITOR_ALLOW_IPS={{ lookup('env', 'MONITOR_ALLOW_IPS') }}
-        - name: litestream.env
-          content: |
-            {% for name in litestream_required %}
-            {{ name }}={{ lookup('env', name) }}
-            {% endfor %}
-        - name: dozzle_users.yml
-          content: |
-            users:
-              {{ lookup('env', 'DOZZLE_USER') }}:
-                password: {{ lookup('env', 'DOZZLE_PASSWORD') | password_hash('bcrypt', salt=dozzle_salt, rounds=11) }}
-
-    - name: Configuration
-      ansible.builtin.copy:
-        src: "{{ item.src }}"
-        dest: "{{ item.dest }}"
-        mode: "0644"
-      when: item.dest is not search('litestream') or litestream
-      loop:
-        - { src: "{{ app_config }}", dest: "{{ home }}/app/config.yaml" }
-        - { src: ../config/litestream.yml, dest: "{{ home }}/infra/litestream.yml" }
-
-    - name: Litestream off
-      when: not litestream
-      block:
-        - name: Stop Litestream
-          ansible.builtin.command: systemctl --user stop litestream.service
-          changed_when: false
-          failed_when: false
-
-        - name: Litestream secrets and configuration
-          ansible.builtin.file:
-            path: "{{ item }}"
-            state: absent
-          loop:
-            - "{{ secrets }}/litestream.env"
-            - "{{ home }}/infra/litestream.yml"
-
-    - name: Units
-      ansible.builtin.template:
-        src: "{{ item }}"
-        dest: "{{ units }}/{{ item | basename }}"
-        mode: "0644"
-      loop: "{{ unit_files }}"
-
-    - name: Units on the server
-      ansible.builtin.find:
-        paths: "{{ units }}"
-      register: installed
-
-    - name: Units no longer in git
-      ansible.builtin.file:
-        path: "{{ item.path }}"
-        state: absent
-      loop: "{{ installed.files }}"
-      loop_control:
-        label: "{{ item.path | basename }}"
-      when: item.path | basename not in unit_files | map('basename')
-
-    # The generator only warns about unsupported keys
-    - name: Units are valid
-      ansible.builtin.command: /usr/libexec/podman/quadlet --user --dryrun
-      register: quadlet
-      failed_when: quadlet.rc != 0 or 'unsupported' in quadlet.stdout ~ quadlet.stderr
-      changed_when: false
-
-    - name: Podman API socket for Dozzle
-      ansible.builtin.systemd_service:
-        name: podman.socket
-        scope: user
-        enabled: true
-        state: started
-
     - name: Third party images
       ansible.builtin.command: "podman pull {{ item }}"
       loop: "{{ ([litestream_image] if litestream else []) + [dozzle_image] }}"
       changed_when: false
 
+    # Before anything changes; empty on a new server. One left by a deploy cut short is kept: the
+    # server may no longer hold what it saved
+    - name: Running release
+      ansible.builtin.shell: |
+        set -e
+        [ ! -d {{ release }}/incoming ] || exit 0
+        rm -rf {{ release }}/saving && mkdir -p {{ release }}/saving
+        cp -a {{ units }} {{ release }}/saving/units
+        cp -a {{ secrets }} {{ release }}/saving/secrets
+        [ ! -f {{ home }}/app/config.yaml ] || cp -p {{ home }}/app/config.yaml {{ release }}/saving/
+        [ ! -f {{ home }}/infra/litestream.yml ] || cp -p {{ home }}/infra/litestream.yml {{ release }}/saving/
+        mv {{ release }}/saving {{ release }}/incoming
+      changed_when: false
+
     - name: Roll out
       block:
+        - name: Secrets
+          ansible.builtin.copy:
+            dest: "{{ secrets }}/{{ item.name }}"
+            content: "{{ item.content }}\n"
+            mode: "0600"
+          no_log: true
+          when: item.name != 'litestream.env' or litestream
+          loop:
+            - name: api.env
+              content: "{{ api_env }}"
+            - name: caddy.env
+              content: |
+                APP_HOST={{ app_host }}
+                MONITOR_HOST={{ monitor_host }}
+                MONITOR_ALLOW_IPS={{ lookup('env', 'MONITOR_ALLOW_IPS') }}
+            - name: litestream.env
+              content: |
+                {% for name in litestream_required %}
+                {{ name }}={{ lookup('env', name) }}
+                {% endfor %}
+            - name: dozzle_users.yml
+              content: |
+                users:
+                  {{ lookup('env', 'DOZZLE_USER') }}:
+                    password: {{ lookup('env', 'DOZZLE_PASSWORD') | password_hash('bcrypt', salt=dozzle_salt, rounds=11) }}
+
+        - name: Configuration
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ item.dest }}"
+            mode: "0644"
+          when: item.dest is not search('litestream') or litestream
+          loop:
+            - { src: "{{ app_config }}", dest: "{{ home }}/app/config.yaml" }
+            - { src: ../config/litestream.yml, dest: "{{ home }}/infra/litestream.yml" }
+
+        - name: Litestream off
+          when: not litestream
+          block:
+            - name: Stop Litestream
+              ansible.builtin.command: systemctl --user stop litestream.service
+              changed_when: false
+              failed_when: false
+
+            - name: Litestream secrets and configuration
+              ansible.builtin.file:
+                path: "{{ item }}"
+                state: absent
+              loop:
+                - "{{ secrets }}/litestream.env"
+                - "{{ home }}/infra/litestream.yml"
+
+        - name: Units
+          ansible.builtin.template:
+            src: "{{ item }}"
+            dest: "{{ units }}/{{ item | basename }}"
+            mode: "0644"
+          loop: "{{ unit_files }}"
+
+        - name: Units on the server
+          ansible.builtin.find:
+            paths: "{{ units }}"
+          register: installed
+
+        - name: Units no longer in git
+          ansible.builtin.file:
+            path: "{{ item.path }}"
+            state: absent
+          loop: "{{ installed.files }}"
+          loop_control:
+            label: "{{ item.path | basename }}"
+          when: item.path | basename not in unit_files | map('basename')
+
+        # The generator only warns about unsupported keys
+        - name: Units are valid
+          ansible.builtin.command: /usr/libexec/podman/quadlet --user --dryrun
+          register: quadlet
+          failed_when: quadlet.rc != 0 or 'unsupported' in quadlet.stdout ~ quadlet.stderr
+          changed_when: false
+
+        - name: Podman API socket for Dozzle
+          ansible.builtin.systemd_service:
+            name: podman.socket
+            scope: user
+            enabled: true
+            state: started
+
         - name: Images
           ansible.builtin.copy:
             src: "../../bin/images/{{ item }}.tar.gz"
@@ -147,19 +163,28 @@
           ansible.builtin.shell: |
             set -e
             image=localhost/dwb-courses-{{ item }}
-            tag={{ lookup('env', 'TAG') }}
             podman load -qi {{ home }}/app/images/{{ item }}.tar.gz
-            new=$(podman images -q --no-trunc "$image:$tag")
-            current=$(podman images -q --no-trunc "$image:current")
-            if [ "$new" != "$current" ]; then
-              if [ -n "$current" ]; then podman tag "$image:current" "$image:previous"; fi
-              podman tag "$image:$tag" "$image:current"
-              echo loaded
-            fi
-            podman rmi "$image:$tag"
+            new=$(podman images -q --no-trunc "$image:{{ lookup('env', 'TAG') }}")
+            [ "$new" = "$(podman images -q --no-trunc "$image:current")" ] || echo loaded
           loop: "{{ images }}"
           register: loaded
           changed_when: "'loaded' in loaded.stdout_lines"
+
+        # One release: when any image is new every image moves, so rollback swaps a matching pair
+        - name: Current and previous images
+          ansible.builtin.shell: |
+            set -e
+            image=localhost/dwb-courses-{{ item }}
+            if podman image exists "$image:current"; then podman tag "$image:current" "$image:previous"; fi
+            podman tag "$image:{{ lookup('env', 'TAG') }}" "$image:current"
+          loop: "{{ images }}"
+          when: loaded is changed
+          register: moved
+
+        - name: Uploaded tags
+          ansible.builtin.command: "podman rmi localhost/dwb-courses-{{ item }}:{{ lookup('env', 'TAG') }}"
+          loop: "{{ images }}"
+          changed_when: false
 
         - name: Services
           ansible.builtin.systemd_service:
@@ -169,24 +194,65 @@
             state: restarted
           loop: "{{ services }}"
       rescue:
-        # Only the ones loaded by this run: the others' previous is an older release
-        - name: Previous images
-          ansible.builtin.command: "podman tag localhost/dwb-courses-{{ item }}:previous localhost/dwb-courses-{{ item }}:current"
-          loop: "{{ loaded.results | default([]) | selectattr('changed') | map(attribute='item') }}"
+        # Cancels systemd's own restart of the failed image, which would run first
+        - name: Stop the failed api
+          ansible.builtin.systemd_service:
+            name: api
+            scope: user
+            state: stopped
           failed_when: false
 
-        - name: Services on the previous images
+        # Only the ones this deploy moved: the others still run the release from before
+        - name: Previous images
+          ansible.builtin.command: "podman tag localhost/dwb-courses-{{ item }}:previous localhost/dwb-courses-{{ item }}:current"
+          loop: "{{ (moved | default({})).results | default([]) | selectattr('changed') | map(attribute='item') }}"
+          failed_when: false
+
+        # Once the images moved, the running release is also the previous one, so a rollback restarts it
+        - name: Units, secrets and config that ran before
+          ansible.builtin.shell: |
+            set -e
+            rm -rf {{ units }} && cp -a {{ release }}/incoming/units {{ units }}
+            rm -rf {{ secrets }} && mv {{ release }}/incoming/secrets {{ secrets }}
+            [ ! -f {{ release }}/incoming/config.yaml ] || cp -p {{ release }}/incoming/config.yaml {{ home }}/app/
+            [ ! -f {{ release }}/incoming/litestream.yml ] || mv {{ release }}/incoming/litestream.yml {{ home }}/infra/
+            {% if moved | default({}) is changed %}
+            rm -rf {{ release }}/previous && mv {{ release }}/incoming {{ release }}/previous
+            {% else %}
+            rm -rf {{ release }}/incoming
+            {% endif %}
+
+        - name: Certificates of the previous Caddy
+          ansible.builtin.include_tasks: tasks/caddy_data.yml
+
+        - name: Services on the previous release
           ansible.builtin.systemd_service:
             name: "{{ item }}"
             scope: user
+            daemon_reload: true
             state: restarted
-          loop: [api, caddy]
+          loop: "{{ services }}"
           failed_when: false
 
         - name: Failed
           ansible.builtin.fail:
-            msg: Deploy failed, the previous images are running again (journalctl --user -u api)
+            msg: Deploy failed, the previous release runs again (journalctl --user -u api)
+
+    # Without the secrets: a rollback keeps the current ones
+    - name: Previous release
+      ansible.builtin.shell: |
+        set -e
+        {% if loaded is changed %}
+        rm -rf {{ release }}/previous && mv {{ release }}/incoming {{ release }}/previous
+        rm -rf {{ release }}/previous/secrets {{ release }}/previous/litestream.yml
+        {% else %}
+        rm -rf {{ release }}/incoming
+        {% endif %}
 
     - name: Unused images
       ansible.builtin.command: podman image prune -f
       changed_when: false
+
+    - name: Deployed
+      ansible.builtin.debug:
+        msg: "{{ lookup('env', 'VERSION') }} ({{ lookup('env', 'TAG') }}) runs on {{ inventory_hostname }}"

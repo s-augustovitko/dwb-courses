@@ -9,7 +9,8 @@ cors:
     - https://app.137-184-97-156.sslip.io
 
 email:
-  from: "no-reply@caminodeldiamante.pe"
+  provider: "zoho"
+  from: "registro@caminodeldiamante.pe"
   name: "[DWB STAGE] Camino del Diamante Perú"
   reply: "contacto@caminodeldiamante.pe"
   link: "https://app.137-184-97-156.sslip.io"
@@ -24,6 +25,3 @@ templates:
 default_user:
   name: "Salvador Augusto"
   email: "s.augustovitko@pm.me"
-
-zoho:
-  base_url: "https://cpaas.zoho.com/v1.1"

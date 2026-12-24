@@ -1,18 +1,21 @@
 package publicform
 
 import (
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
-	"dwb-courses/internal/countries"
 	"dwb-courses/internal/pricing"
 )
 
+// ErrNoActiveCurrency hides a form that offers no active currency.
+var ErrNoActiveCurrency = errors.New("the form offers no active currency")
+
 // Router registers the public, unauthenticated form routes.
-func Router(router fiber.Router, srv api.Server, catalog *countries.Catalog) {
-	s := server{Server: srv, catalog: catalog}
+func Router(router fiber.Router, srv api.Server) {
+	s := server{Server: srv}
 	limit := api.RateLimiter(srv, "form", srv.Cfg().RateLimit.PublicFormIP)
 
 	router.Get("/public/country", limit, s.Countries)
@@ -24,8 +27,6 @@ func Router(router fiber.Router, srv api.Server, catalog *countries.Catalog) {
 
 type server struct {
 	api.Server
-
-	catalog *countries.Catalog
 }
 
 type formSummary struct {
@@ -54,8 +55,6 @@ type pricedOption struct {
 	Prices   []pricing.Price `json:"prices"`
 }
 
-const discountTypeOther = "OTHER"
-
 type publicDiscount struct {
 	ID           string          `json:"id"`
 	DiscountType string          `json:"discountType"`
@@ -74,9 +73,10 @@ type formDetail struct {
 	ShowInsurance           bool `json:"showInsurance"`
 	ShowEmergencyContact    bool `json:"showEmergencyContact"`
 
-	DisableSessionSelection bool `json:"disableSessionSelection"`
-	DisableMealSelection    bool `json:"disableMealSelection"`
-	DisableDonation         bool `json:"disableDonation"`
+	DisableSessionSelection bool  `json:"disableSessionSelection"`
+	DisableMealSelection    bool  `json:"disableMealSelection"`
+	DisableDonation         bool  `json:"disableDonation"`
+	MaxDonationCents        int64 `json:"maxDonationCents"`
 
 	Currencies []currencyOption `json:"currencies"`
 	IDTypes    []idTypeOption   `json:"idTypes"`

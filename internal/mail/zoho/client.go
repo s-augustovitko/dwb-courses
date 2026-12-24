@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	requestTimeout   = 10 * time.Second
 	maxResponseBytes = 1 << 20
 	authScheme       = "Zoho-enczapikey "
 )
@@ -27,14 +26,14 @@ type Client struct {
 }
 
 // New builds a Client that never follows redirects, so the key isn't resent.
-func New(baseURL, apiKey string) *Client {
+func New(baseURL, apiKey string, timeout time.Duration) *Client {
 	return &Client{
 		baseURL: baseURL,
 		apiKey:  apiKey,
 		httpClient: &http.Client{
 			Transport: nil,
 			Jar:       nil,
-			Timeout:   requestTimeout,
+			Timeout:   timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -46,12 +45,12 @@ func New(baseURL, apiKey string) *Client {
 func (c *Client) Send(ctx context.Context, message mail.Message) error {
 	requestBody, err := json.Marshal(newEmailBody(message))
 	if err != nil {
-		return err
+		return fmt.Errorf("zoho encode email: %w", err)
 	}
 
 	status, responseBody, err := c.postEmail(ctx, requestBody)
 	if err != nil {
-		return err
+		return fmt.Errorf("zoho send email: %w", err)
 	}
 
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
@@ -61,19 +60,28 @@ func (c *Client) Send(ctx context.Context, message mail.Message) error {
 	return nil
 }
 
-func failureError(status int, responseBody []byte) error {
-	var failure errorResponse
-	if err := json.Unmarshal(responseBody, &failure); err != nil ||
-		failure.Data.ErrorCode == "" {
-		return fmt.Errorf("zoho send email: unexpected status %d", status)
+// StatusError is a send Zoho answered with a non-2xx status. It keeps
+// Zoho's error code but not its message, which may quote the recipient.
+type StatusError struct {
+	Status int
+	Code   string
+}
+
+func (e *StatusError) Error() string {
+	if e.Code == "" {
+		return fmt.Sprintf("zoho send email: unexpected status %d", e.Status)
 	}
 
-	return fmt.Errorf(
-		"zoho send email: status %d: %s: %s",
-		status,
-		failure.Data.ErrorCode,
-		failure.Data.Message,
-	)
+	return fmt.Sprintf("zoho send email: status %d, code %s", e.Status, e.Code)
+}
+
+func failureError(status int, responseBody []byte) error {
+	var failure errorResponse
+	if err := json.Unmarshal(responseBody, &failure); err != nil {
+		return &StatusError{Status: status, Code: ""}
+	}
+
+	return &StatusError{Status: status, Code: failure.Data.ErrorCode}
 }
 
 func (c *Client) postEmail(

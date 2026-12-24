@@ -1,32 +1,47 @@
 import { errorText, isApiError } from "./api";
 
-/**
- * Runs an action, notifying failures instead of throwing; undefined when it failed or was aborted.
- * On a 409, `conflictMessage` replaces the generic text and `onConflict` runs.
- */
+type Notifier = {
+  info: (message: string) => void;
+  error: (message: string) => void;
+};
+
+/** The error types answered with 409: what the screen shows is out of date. */
+const CONFLICT_TYPES = [
+  "CONFLICT",
+  "CART_CHANGED",
+  "SELECTION_CHANGED",
+  "SELECTION_UNAVAILABLE",
+];
+
+/** Notifies the outcome instead of throwing; resolves to undefined when the action failed or was
+ * aborted. Any 409 runs `onConflict`; `conflictMessage` replaces only the generic CONFLICT text. */
 export async function runAction<T>(params: {
   action: () => Promise<T>;
-  notify: { error: (message: string) => void };
+  notify: Notifier;
   onSuccess?: (result: T) => void;
+  successMessage?: string;
   conflictMessage?: string;
   onConflict?: () => void;
 }): Promise<T | undefined> {
+  let result: T;
   try {
-    const result = await params.action();
-    params.onSuccess?.(result);
-    return result;
+    result = await params.action();
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       return undefined;
     }
 
-    const conflict = isApiError(err, "CONFLICT");
+    const conflict = CONFLICT_TYPES.some((type) => isApiError(err, type));
     params.notify.error(
-      conflict && params.conflictMessage
+      isApiError(err, "CONFLICT") && params.conflictMessage
         ? params.conflictMessage
         : errorText(err),
     );
     if (conflict) params.onConflict?.();
     return undefined;
   }
+
+  params.onSuccess?.(result);
+  if (params.successMessage) params.notify.info(params.successMessage);
+  return result;
 }

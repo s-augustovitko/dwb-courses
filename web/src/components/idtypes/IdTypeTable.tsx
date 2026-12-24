@@ -38,9 +38,10 @@ export const IdTypeTable: Component<Props> = (props) => (
         <SortableRows
           items={props.idTypes}
           getId={(idType) => idType.id}
+          getName={(idType) => idType.label}
           canSort={props.canWrite && props.isActive}
           colSpan={props.canWrite ? 4 : 3}
-          emptyText="No hay tipos de identificación configurados"
+          emptyText={`No hay tipos de identificación ${props.isActive ? "habilitados" : "deshabilitados"}`}
           onReorder={props.onReorder}
         >
           {(idType) => (
@@ -53,11 +54,13 @@ export const IdTypeTable: Component<Props> = (props) => (
               </td>
               <td>
                 <span
-                  class="tag"
-                  classList={{
-                    "is-info": idType.allowLetters,
-                    "is-danger": !idType.allowLetters,
-                  }}
+                  class={[
+                    "tag",
+                    {
+                      "is-info": idType.allowLetters,
+                      "is-danger": !idType.allowLetters,
+                    },
+                  ]}
                 >
                   {idType.allowLetters ? "Sí" : "No"}
                 </span>

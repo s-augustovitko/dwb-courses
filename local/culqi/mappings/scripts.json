@@ -1,0 +1,20 @@
+{
+  "mappings": [
+    {
+      "request": { "method": "GET", "urlPath": "/checkout-js" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "text/javascript" },
+        "bodyFileName": "checkout.js"
+      }
+    },
+    {
+      "request": { "method": "GET", "urlPath": "/3ds" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "text/javascript" },
+        "bodyFileName": "3ds.js"
+      }
+    }
+  ]
+}

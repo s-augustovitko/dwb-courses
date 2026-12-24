@@ -1,32 +1,37 @@
 import { useNavigate } from "@solidjs/router";
 import {
+  action,
   type Component,
   createMemo,
-  createResource,
+  createOptimisticStore,
   createSignal,
+  Loading,
+  onFlush,
+  refresh,
   Show,
 } from "solid-js";
+import { fetchCurrencies } from "~/components/currency";
 import {
   type CreateFormSchema,
   CreateUpdateFormModal,
   FormTable,
 } from "~/components/forms";
 import {
+  ActiveConfirmModal,
   ActiveTabs,
-  ConfirmModal,
   Input,
   Pagination,
   useActiveParam,
 } from "~/components/global";
-import { AdminWrapper } from "~/components/layout";
-import type { Currency, Form, FormListItem } from "~/models";
+import { AdminWrapper, PageSkeleton } from "~/components/layout";
+import type { Form, FormListItem } from "~/models";
 import { useNotifications, useSession } from "~/stores";
 import {
   createLocalTable,
+  emptyListText,
   Method,
   request,
   runAction,
-  runOptimistic,
 } from "~/utils";
 
 const AdminFormsView: Component = () => {
@@ -35,19 +40,20 @@ const AdminFormsView: Component = () => {
   const navigate = useNavigate();
 
   const isEnabled = useActiveParam("enabled");
-
-  // The source is a string because a `false` source would skip the fetch.
-  const [forms, { mutate: setForms }] = createResource(
-    () => String(isEnabled()),
-    (enabled) => request<FormListItem[]>("form", Method.GET, { enabled }),
+  const [forms, setForms] = createOptimisticStore(
+    () =>
+      request<FormListItem[]>("form", Method.GET, {
+        query: {
+          enabled: String(isEnabled()),
+        },
+      }),
+    [],
   );
-  const table = createLocalTable(forms, ["title"]);
+  const table = createLocalTable(() => forms, ["title"]);
 
-  const [currencies] = createResource(() =>
-    request<Currency[]>("currency", Method.GET, { active: "true" }),
-  );
+  const currencies = createMemo(() => fetchCurrencies("true"));
   const currencyOptions = createMemo(() =>
-    (currencies() ?? []).map((currency) => ({
+    currencies().map((currency) => ({
       value: currency.code,
       label: currency.displayName,
     })),
@@ -56,112 +62,116 @@ const AdminFormsView: Component = () => {
   const [createOpen, setCreateOpen] = createSignal(false);
   const [enabledFormConfirm, setEnabledFormConfirm] = createSignal<{
     target: FormListItem;
-    enabled: boolean;
+    active: boolean;
   } | null>(null);
 
-  async function handleCreateForm(values: CreateFormSchema) {
-    await runAction({
-      action: () => request<Form>("form", Method.POST, undefined, values),
-      onSuccess: (created) => {
-        notifications.info("Formulario creado");
-        navigate(`/admin/forms/${created.id}`);
+  const setFormEnabled = action(function* (id: string, enabled: boolean) {
+    setForms((list) => list.filter((form) => form.id !== id));
+    yield request<null>(`form/${id}/enabled`, Method.PATCH, {
+      body: {
+        enabled,
       },
+    });
+    refresh(forms);
+  });
+
+  // The new form's page needs its id, so creating waits for the API instead of being optimistic.
+  const createForm = action(function* (values: CreateFormSchema) {
+    const created: Form = yield request<Form>("form", Method.POST, {
+      body: values,
+    });
+    return created;
+  });
+
+  function handleCreateForm(values: CreateFormSchema) {
+    return runAction({
+      action: () => createForm(values),
+      onSuccess: (created) => navigate(`/admin/forms/${created.id}`),
+      successMessage: "Formulario creado",
       notify: notifications,
     });
   }
 
-  async function handleSetEnabledOptimistically() {
+  async function handleSetEnabled() {
     const confirm = enabledFormConfirm();
-    if (!confirm?.target) {
+    if (!confirm) {
       return;
     }
-    const { target, enabled } = confirm;
+    const { target, active } = confirm;
 
-    const previous = forms() ?? [];
-    setForms(previous.filter((t) => t.id !== target.id));
-    setEnabledFormConfirm(null);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(`form/${target.id}/enabled`, Method.PATCH, undefined, {
-          enabled,
-        }),
-      rollback: () => setForms(previous),
-      successMessage: `Formulario ${enabled ? "habilitado" : "deshabilitado"}`,
+    onFlush(() => setEnabledFormConfirm(null));
+    await runAction({
+      action: () => setFormEnabled(target.id, active),
+      successMessage: `Formulario ${active ? "habilitado" : "deshabilitado"}`,
       notify: notifications,
     });
   }
 
   return (
-    <AdminWrapper
-      title="Formularios"
-      left={
-        <Input
-          name="search"
-          label="Buscar"
-          type="text"
-          value={table.search()}
-          onInput={(e) => table.setSearch(e.currentTarget.value)}
+    <Loading fallback={<PageSkeleton />}>
+      <AdminWrapper
+        title="Formularios"
+        left={
+          <Input
+            name="search"
+            label="Buscar"
+            type="text"
+            value={table.search()}
+            onInput={(e) => table.setSearch(e.currentTarget.value)}
+          />
+        }
+        right={
+          <Show when={canWrite()}>
+            <button
+              type="button"
+              class="button is-primary"
+              onClick={() => setCreateOpen(true)}
+            >
+              Crear formulario
+            </button>
+          </Show>
+        }
+      >
+        <ActiveTabs param="enabled" label="Formularios" />
+
+        <FormTable
+          forms={table.paged()}
+          canWrite={canWrite()}
+          emptyText={emptyListText(
+            table.search(),
+            `No hay formularios ${isEnabled() ? "habilitados" : "deshabilitados"}`,
+          )}
+          sortKey={table.sortKey()}
+          sortDir={table.sortDir()}
+          onSort={table.sortBy}
+          onSetEnabled={(target, active) =>
+            setEnabledFormConfirm({ target, active })
+          }
         />
-      }
-      right={
-        <Show when={canWrite()}>
-          <button
-            type="button"
-            class="button is-primary"
-            onClick={() => setCreateOpen(true)}
-          >
-            Crear formulario
-          </button>
-        </Show>
-      }
-    >
-      <ActiveTabs param="enabled" />
 
-      <FormTable
-        forms={table.paged()}
-        canWrite={canWrite()}
-        sortKey={table.sortKey()}
-        sortDir={table.sortDir()}
-        onSort={table.sortBy}
-        onSetEnabled={(target, enabled) =>
-          setEnabledFormConfirm({ target, enabled })
-        }
-      />
+        <Pagination
+          page={table.page()}
+          totalPages={table.totalPages()}
+          onPageChange={table.setPage}
+        />
 
-      <Pagination
-        page={table.page()}
-        totalPages={table.totalPages()}
-        onPageChange={table.setPage}
-      />
+        <CreateUpdateFormModal
+          open={createOpen()}
+          form={null}
+          currencyOptions={currencyOptions()}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={handleCreateForm}
+        />
 
-      <CreateUpdateFormModal
-        open={createOpen()}
-        form={null}
-        currencyOptions={currencyOptions()}
-        onClose={() => setCreateOpen(false)}
-        onSubmit={handleCreateForm}
-      />
-
-      <ConfirmModal
-        open={Boolean(enabledFormConfirm())}
-        title={
-          enabledFormConfirm()?.enabled
-            ? "Habilitar formulario"
-            : "Deshabilitar formulario"
-        }
-        message={
-          enabledFormConfirm()?.enabled
-            ? `¿Seguro que deseas habilitar ${enabledFormConfirm()?.target.title ?? ""}?`
-            : `¿Seguro que deseas deshabilitar ${enabledFormConfirm()?.target.title ?? ""}?`
-        }
-        confirmLabel={
-          enabledFormConfirm()?.enabled ? "Habilitar" : "Deshabilitar"
-        }
-        onCancel={() => setEnabledFormConfirm(null)}
-        onConfirm={handleSetEnabledOptimistically}
-      />
-    </AdminWrapper>
+        <ActiveConfirmModal
+          noun="formulario"
+          pending={enabledFormConfirm()}
+          name={enabledFormConfirm()?.target.title ?? ""}
+          onCancel={() => setEnabledFormConfirm(null)}
+          onConfirm={handleSetEnabled}
+        />
+      </AdminWrapper>
+    </Loading>
   );
 };
 

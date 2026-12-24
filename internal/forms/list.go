@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -51,7 +52,7 @@ func (s server) List(c fiber.Ctx) error {
 
 	forms, err := database.New(s.DB()).ListForms(ctx, params.Enabled)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list forms: %w", err)
 	}
 
 	out := make([]listResponse, 0, len(forms))

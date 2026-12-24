@@ -1,30 +1,37 @@
-import { type Component, createResource, createSignal, Show } from "solid-js";
+import {
+  action,
+  type Component,
+  createOptimisticStore,
+  createSignal,
+  Loading,
+  onFlush,
+  refresh,
+  Show,
+} from "solid-js";
 import {
   CreateUpdateCurrencyModal,
   type CreateUpdateCurrencySchema,
   CurrencyTable,
+  fetchCurrencies,
 } from "~/components/currency";
 import {
   ActiveConfirmModal,
   ActiveTabs,
   useActiveParam,
 } from "~/components/global";
-import { AdminWrapper } from "~/components/layout";
+import { AdminWrapper, PageSkeleton } from "~/components/layout";
 import type { Currency } from "~/models";
 import { useNotifications, useSession } from "~/stores";
-import { ApiError, Method, request, runOptimistic } from "~/utils";
-
-const fetchCurrencies = (active: string) =>
-  request<Currency[]>("currency", Method.GET, { active });
+import { ApiError, Method, request, runAction } from "~/utils";
 
 const AdminCurrenciesView: Component = () => {
   const { canWrite, canAdmin } = useSession();
   const notifications = useNotifications();
 
   const isActive = useActiveParam("active");
-  const [currencies, { mutate: setCurrencies }] = createResource(
-    () => String(isActive()),
-    fetchCurrencies,
+  const [currencies, setCurrencies] = createOptimisticStore(
+    () => fetchCurrencies(isActive() ? "true" : "false"),
+    [],
   );
 
   const [createOpen, setCreateOpen] = createSignal(false);
@@ -36,9 +43,12 @@ const AdminCurrenciesView: Component = () => {
     active: boolean;
   } | null>(null);
 
+  // Modals close right away, not when the request they started settles.
   function closeModal() {
-    setCreateOpen(false);
-    setUpdateCurrency(null);
+    onFlush(() => {
+      setCreateOpen(false);
+      setUpdateCurrency(null);
+    });
   }
 
   // POST currency upserts by code, so creating an existing code would silently
@@ -57,163 +67,159 @@ const AdminCurrenciesView: Component = () => {
     if (active.some((c) => c.code === values.code)) {
       throw new ApiError("DUPLICATE", `Ya existe la moneda ${values.code}`);
     }
-    return request<Currency>("currency", Method.POST, undefined, values);
+    return request<Currency>("currency", Method.POST, { body: values });
   }
 
-  async function handleCreateOptimistically(
+  const createCurrency = action(function* (values: CreateUpdateCurrencySchema) {
+    if (isActive()) {
+      setCurrencies((list) => {
+        list.push({
+          ...values,
+          sortOrder: list.length + 1,
+          isDefault: false,
+        });
+      });
+    }
+    yield createIfNew(values);
+    refresh(currencies);
+  });
+
+  const updateCurrencyByCode = action(function* (
     values: CreateUpdateCurrencySchema,
   ) {
-    const previous = currencies() ?? [];
-    if (isActive()) {
-      setCurrencies([
-        ...previous,
-        { ...values, sortOrder: previous.length + 1, isDefault: false },
-      ]);
-    }
-    closeModal();
+    setCurrencies((list) => {
+      const item = list.find((currency) => currency.code === values.code);
+      if (item) Object.assign(item, values);
+    });
+    yield request<Currency>("currency", Method.POST, { body: values });
+    refresh(currencies);
+  });
 
-    await runOptimistic({
-      action: () => createIfNew(values),
-      onSuccess: (created) =>
-        setCurrencies((prev) =>
-          (prev ?? []).map((item) =>
-            item.code === created.code ? created : item,
-          ),
-        ),
-      rollback: () => setCurrencies(previous),
+  const reorderCurrencies = action(function* (values: Currency[]) {
+    setCurrencies(() => values);
+    yield request<null>("currency/order", Method.PATCH, {
+      body: {
+        items: values.map((item, idx) => ({ code: item.code, order: idx + 1 })),
+      },
+    });
+    refresh(currencies);
+  });
+
+  const setDefaultCurrency = action(function* (code: string) {
+    setCurrencies((list) => {
+      for (const item of list) item.isDefault = item.code === code;
+    });
+    yield request<null>(`currency/${code}/default`, Method.PATCH);
+    refresh(currencies);
+  });
+
+  const setCurrencyActive = action(function* (code: string, active: boolean) {
+    setCurrencies((list) => list.filter((currency) => currency.code !== code));
+    yield request<null>(`currency/${code}/active`, Method.PATCH, {
+      body: {
+        active,
+      },
+    });
+    refresh(currencies);
+  });
+
+  function handleCreate(values: CreateUpdateCurrencySchema) {
+    closeModal();
+    return runAction({
+      action: () => createCurrency(values),
       successMessage: "Moneda creada",
       notify: notifications,
     });
   }
 
-  async function handleUpdateOptimistically(
-    values: CreateUpdateCurrencySchema,
-  ) {
-    const previous = currencies() ?? [];
-    setCurrencies(
-      previous.map((item) =>
-        item.code === values.code ? { ...item, ...values } : item,
-      ),
-    );
+  function handleUpdate(values: CreateUpdateCurrencySchema) {
     closeModal();
-
-    await runOptimistic({
-      action: () =>
-        request<Currency>("currency", Method.POST, undefined, values),
-      rollback: () => setCurrencies(previous),
+    return runAction({
+      action: () => updateCurrencyByCode(values),
       successMessage: "Moneda actualizada",
       notify: notifications,
     });
   }
 
-  async function handleReorderOptimistically(values: Currency[]) {
-    const previous = currencies() ?? [];
-    setCurrencies(values);
-
-    await runOptimistic({
-      action: () =>
-        request<null>("currency/order", Method.PATCH, undefined, {
-          items: values.map((item, idx) => ({
-            code: item.code,
-            order: idx + 1,
-          })),
-        }),
-      rollback: () => setCurrencies(previous),
+  function handleReorder(values: Currency[]) {
+    return runAction({
+      action: () => reorderCurrencies(values),
       notify: notifications,
     });
   }
 
-  async function handleSetDefault(target: Currency) {
-    const previous = currencies() ?? [];
-    setCurrencies(
-      previous.map((item) => ({
-        ...item,
-        isDefault: item.code === target.code,
-      })),
-    );
-
-    await runOptimistic({
-      action: () =>
-        request<null>(`currency/${target.code}/default`, Method.PATCH),
-      rollback: () => setCurrencies(previous),
+  function handleSetDefault(target: Currency) {
+    return runAction({
+      action: () => setDefaultCurrency(target.code),
       successMessage: `${target.displayName} es ahora la moneda predeterminada`,
       notify: notifications,
     });
   }
 
-  async function handleSetActiveOptimistically() {
+  async function handleSetActive() {
     const confirm = activeConfirm();
     if (!confirm) {
       return;
     }
     const { target, active } = confirm;
 
-    const previous = currencies() ?? [];
-    setCurrencies(previous.filter((t) => t.code !== target.code));
-    setActiveConfirm(null);
-
-    await runOptimistic({
-      action: () =>
-        request<null>(
-          `currency/${target.code}/active`,
-          Method.PATCH,
-          undefined,
-          { active },
-        ),
-      rollback: () => setCurrencies(previous),
+    onFlush(() => setActiveConfirm(null));
+    await runAction({
+      action: () => setCurrencyActive(target.code, active),
       successMessage: `Moneda ${active ? "habilitada" : "deshabilitada"}`,
       notify: notifications,
     });
   }
 
   return (
-    <AdminWrapper
-      title="Monedas"
-      right={
-        <Show when={canWrite()}>
-          <button
-            type="button"
-            class="button is-primary"
-            onClick={() => setCreateOpen(true)}
-          >
-            Agregar moneda
-          </button>
-        </Show>
-      }
-    >
-      <ActiveTabs param="active" />
-
-      <CurrencyTable
-        currencies={currencies() ?? []}
-        canWrite={canWrite()}
-        canAdmin={canAdmin()}
-        isActive={isActive()}
-        onUpdate={setUpdateCurrency}
-        onSetActive={(target, active) => setActiveConfirm({ target, active })}
-        onReorder={handleReorderOptimistically}
-        onSetDefault={handleSetDefault}
-      />
-
-      <CreateUpdateCurrencyModal
-        open={createOpen() || Boolean(updateCurrency())}
-        currency={updateCurrency()}
-        onClose={closeModal}
-        onSubmit={
-          updateCurrency()
-            ? handleUpdateOptimistically
-            : handleCreateOptimistically
+    <Loading fallback={<PageSkeleton />}>
+      <AdminWrapper
+        title="Monedas"
+        right={
+          <Show when={canWrite()}>
+            <button
+              type="button"
+              class="button is-primary"
+              onClick={() => setCreateOpen(true)}
+            >
+              Agregar moneda
+            </button>
+          </Show>
         }
-      />
+      >
+        <ActiveTabs param="active" label="Monedas" />
 
-      <ActiveConfirmModal
-        noun="moneda"
-        pending={activeConfirm()}
-        name={activeConfirm()?.target.displayName ?? ""}
-        disableWarning="Se quitará de todos los formularios que la usan."
-        onCancel={() => setActiveConfirm(null)}
-        onConfirm={handleSetActiveOptimistically}
-      />
-    </AdminWrapper>
+        <CurrencyTable
+          currencies={currencies}
+          canWrite={canWrite()}
+          canAdmin={canAdmin()}
+          isActive={isActive()}
+          onUpdate={setUpdateCurrency}
+          onSetActive={(target, active) => setActiveConfirm({ target, active })}
+          onReorder={handleReorder}
+          onSetDefault={handleSetDefault}
+        />
+
+        <CreateUpdateCurrencyModal
+          open={createOpen() || Boolean(updateCurrency())}
+          currency={updateCurrency()}
+          onClose={() => {
+            setCreateOpen(false);
+            setUpdateCurrency(null);
+          }}
+          onSubmit={updateCurrency() ? handleUpdate : handleCreate}
+        />
+
+        <ActiveConfirmModal
+          noun="moneda"
+          pending={activeConfirm()}
+          name={activeConfirm()?.target.displayName ?? ""}
+          disableWarning="Se quitará de todos los formularios que la usan."
+          onCancel={() => setActiveConfirm(null)}
+          onConfirm={handleSetActive}
+        />
+      </AdminWrapper>
+    </Loading>
   );
 };
 

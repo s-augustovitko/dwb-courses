@@ -23,12 +23,7 @@ export type RegistrationStatus =
   | "CANCELLED";
 
 /** Methods staff can record; the system adds ONLINE_PAYMENT and REFUND. */
-export type ManualPaymentMethod =
-  | "CASH"
-  | "BANK_TRANSFER"
-  | "YAPE"
-  | "PLIN"
-  | "OTHER";
+type ManualPaymentMethod = "CASH" | "BANK_TRANSFER" | "YAPE" | "PLIN" | "OTHER";
 export type PaymentMethod = ManualPaymentMethod | "ONLINE_PAYMENT" | "REFUND";
 
 export const paymentMethodLabels: Record<PaymentMethod, string> = {
@@ -93,6 +88,7 @@ export type PublicForm = {
   disableSessionSelection: boolean;
   disableMealSelection: boolean;
   disableDonation: boolean;
+  maxDonationCents: number;
 
   currencies: PublicCurrency[];
   idTypes: PublicIdType[];
@@ -100,6 +96,9 @@ export type PublicForm = {
   meals: PublicOption[];
   discounts: PublicDiscount[];
 };
+
+/** A form without its donation limit: staff edits of a registration are built from it. */
+export type FormFields = Omit<PublicForm, "maxDonationCents">;
 
 export type PublicCountry = {
   name: string;
@@ -173,6 +172,7 @@ export type StaffRegistration = Omit<
   cancelledAt: string | null;
   balanceCents: number;
   disableDonation: boolean;
+  maxDonationCents: number;
   arrivalDate: string | null;
   departureDate: string | null;
   insuranceProvider: string;

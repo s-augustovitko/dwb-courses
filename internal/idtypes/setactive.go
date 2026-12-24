@@ -1,6 +1,10 @@
 package idtypes
 
 import (
+	"context"
+	"fmt"
+	"log/slog"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -24,10 +28,23 @@ func (s server) SetActive(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	if err := s.setActive(ctx, s.Logger(c), body); err != nil {
+		return err
+	}
+
+	return api.Success(c, true)
+}
+
+// setActive leaves an id type already in the requested state where it is.
+func (s server) setActive(
+	ctx context.Context,
+	logger *slog.Logger,
+	body setActiveRequest,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		current, err := q.GetIdTypeById(ctx, body.ID[:])
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("load id type %s: %w", body.ID, err)
 		}
 
 		if current.IsActive == body.Active {
@@ -36,7 +53,7 @@ func (s server) SetActive(c fiber.Ctx) error {
 
 		nextOrder, err := q.GetNextIdTypeSortOrder(ctx, body.Active)
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("next id type sort order: %w", err)
 		}
 
 		if err := q.SetIdTypeActive(ctx, database.SetIdTypeActiveParams{
@@ -44,14 +61,9 @@ func (s server) SetActive(c fiber.Ctx) error {
 			SortOrder: nextOrder,
 			ID:        body.ID[:],
 		}); err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf("set id type %s active: %w", body.ID, err)
 		}
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	return api.Success(c, true)
 }

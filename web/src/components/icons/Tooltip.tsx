@@ -1,5 +1,5 @@
+import { Portal } from "@solidjs/web";
 import { type Component, createSignal } from "solid-js";
-import { Portal } from "solid-js/web";
 
 const GAP_PX = 4;
 const SCREEN_MARGIN_PX = 8;

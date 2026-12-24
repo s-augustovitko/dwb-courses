@@ -1,6 +1,8 @@
 package idtypes
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -20,7 +22,7 @@ func (s server) GetByID(c fiber.Ctx) error {
 
 	res, err := database.New(s.DB()).GetIdTypeById(ctx, params.ID[:])
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("load id type %s: %w", params.ID, err)
 	}
 
 	return api.Success(c, idTypeResFromDB(res))

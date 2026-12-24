@@ -1,11 +1,20 @@
 package forms
 
 import (
+	"errors"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
 	"dwb-courses/internal/auth"
 	"dwb-courses/internal/database"
+)
+
+// Errors returned by the forms logic.
+var (
+	ErrCurrencyInactive   = errors.New("the currency is not active")
+	ErrCurrencyNotOffered = errors.New("the form does not offer the currency")
+	ErrLastCurrency       = errors.New("a form keeps at least one currency")
 )
 
 // Router registers form routes.
@@ -36,8 +45,8 @@ type server struct {
 
 // CommonFields holds the form fields shared by create and update.
 type CommonFields struct {
-	Title       string `json:"title"       validate:"required,max=200"`
-	Description string `json:"description" validate:"max=2000"`
+	Title       string `json:"title"       validate:"required,max=200,trimmed,singleline"`
+	Description string `json:"description" validate:"max=2000,trimmed,multiline"`
 
 	ShowArrivalAndDeparture bool `json:"showArrivalAndDeparture"`
 	ShowInsurance           bool `json:"showInsurance"`

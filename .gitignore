@@ -6,4 +6,4 @@ internal/database
 web/dist
 bin
 *.env
-!*.env.example
+!env/*example.env

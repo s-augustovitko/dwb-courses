@@ -1,6 +1,9 @@
 package forms
 
 import (
+	"context"
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -23,6 +26,14 @@ func (s server) Update(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
+	if err := s.update(ctx, body); err != nil {
+		return err
+	}
+
+	return api.Success(c, true)
+}
+
+func (s server) update(ctx context.Context, body updateRequest) error {
 	if err := api.CheckAffectedRows(
 		database.New(s.DB()).UpdateForm(ctx, database.UpdateFormParams{
 			ID:                      body.ID[:],
@@ -36,8 +47,8 @@ func (s server) Update(c fiber.Ctx) error {
 			DisableDonation:         body.DisableDonation,
 		}),
 	); err != nil {
-		return err
+		return fmt.Errorf("update form %s: %w", body.ID, err)
 	}
 
-	return api.Success(c, true)
+	return nil
 }

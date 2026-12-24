@@ -3,7 +3,8 @@ package discount
 import (
 	"context"
 	"database/sql"
-	"slices"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -13,6 +14,16 @@ import (
 	"dwb-courses/internal/database"
 	"dwb-courses/internal/pricing"
 	"dwb-courses/internal/validate"
+)
+
+// Errors returned by the discount logic.
+var (
+	ErrCutoffPast = errors.New(
+		"an early bird cutoff must be in the future unless it is the stored one",
+	)
+	ErrIncompleteOrder = errors.New(
+		"the order must list every active discount of the form",
+	)
 )
 
 // Router registers discount routes.
@@ -32,29 +43,19 @@ type server struct {
 	api.Server
 }
 
-type discountType string
+// Type is a discount type, as stored in discounts.discount_type; only OTHER is
+// applied by staff, the others follow the selection.
+type Type string
 
+// The discount types used in code.
 const (
-	discountTypeOther         discountType = "OTHER"
-	discountTypeAllSession    discountType = "ALL_SESSIONS"
-	discountTypeEarlyBird     discountType = "EARLY_BIRD"
-	discountTypeMealsIncluded discountType = "MEALS_INCLUDED"
+	TypeOther         Type = "OTHER"
+	TypeMealsIncluded Type = "MEALS_INCLUDED"
 )
-
-var validDiscountTypes = []discountType{
-	discountTypeOther,
-	discountTypeAllSession,
-	discountTypeEarlyBird,
-	discountTypeMealsIncluded,
-}
-
-func (d discountType) IsValid() bool {
-	return slices.Contains(validDiscountTypes, d)
-}
 
 type discountResponse struct {
 	ID           string          `json:"id"`
-	DiscountType discountType    `json:"discountType"`
+	DiscountType Type            `json:"discountType"`
 	Name         string          `json:"name"`
 	HintText     string          `json:"hintText"`
 	SortOrder    int64           `json:"sortOrder"`
@@ -67,60 +68,76 @@ func discountResFromDB(
 	discount database.Discount,
 	prices pricing.ByItem,
 ) discountResponse {
-	out := discountResponse{
+	return discountResponse{
 		ID:           api.UUIDString(discount.ID),
-		DiscountType: discountType(discount.DiscountType),
+		DiscountType: Type(discount.DiscountType),
 		Name:         discount.Name,
 		HintText:     discount.HintText,
 		SortOrder:    discount.SortOrder,
-		CutoffDate:   nil,
+		CutoffDate:   api.FromNullUnix(discount.CutoffDate),
 		IsActive:     discount.IsActive,
 		Prices:       prices.PricesFor(discount.ID),
 	}
-
-	if discount.CutoffDate.Valid {
-		parsed := api.FromUnix(discount.CutoffDate.Int64)
-		out.CutoffDate = &parsed
-	}
-
-	return out
 }
 
-// CommonFields holds the discount fields shared by create and update.
+// CommonFields holds the discount fields shared by create and update; requests
+// embed it with validate:"validateFn=HasAmounts".
 type CommonFields struct {
-	DiscountType discountType `json:"discountType" validate:"required,oneof=OTHER ALL_SESSIONS EARLY_BIRD MEALS_INCLUDED"`
+	DiscountType Type `json:"discountType" validate:"required,oneof=OTHER ALL_SESSIONS EARLY_BIRD MEALS_INCLUDED"`
 
-	Name     string                `json:"name"     validate:"required,max=100"`
-	HintText string                `json:"hintText" validate:"max=64"`
+	Name     string                `json:"name"     validate:"required,max=100,trimmed,singleline"`
+	HintText string                `json:"hintText" validate:"max=64,trimmed,singleline"`
 	Prices   []validate.PriceField `json:"prices"   validate:"required,max=20,unique=CurrencyCode,dive"`
 
 	//nolint:lll // struct tags cannot be wrapped
 	CutoffDate *time.Time `json:"cutoffDate,omitempty" validate:"required_if=DiscountType EARLY_BIRD,excluded_unless=DiscountType EARLY_BIRD"`
 }
 
-// bindFields binds the body and rejects a zero amount except for
-// MEALS_INCLUDED, whose amount is the selected meals' total (stored as 0).
-func bindFields(c fiber.Ctx) (CommonFields, error) {
-	var body CommonFields
-	if err := c.Bind().Body(&body); err != nil {
-		return body, api.Error(api.ErrorTypeBadRequest, err)
+// HasAmounts reports whether every price is at least one cent; a
+// MEALS_INCLUDED discount needs none, its value is the selected meals' total.
+func (f CommonFields) HasAmounts() bool {
+	if f.DiscountType == TypeMealsIncluded {
+		return true
 	}
 
-	if body.DiscountType == discountTypeMealsIncluded {
-		for i := range body.Prices {
-			body.Prices[i].AmountCents = 0
-		}
-
-		return body, nil
-	}
-
-	for _, price := range body.Prices {
+	for _, price := range f.Prices {
 		if price.AmountCents < 1 {
-			return body, api.Error(api.ErrorTypeBadRequest, nil)
+			return false
 		}
 	}
 
-	return body, nil
+	return true
+}
+
+// storedPrices are the prices to store: MEALS_INCLUDED amounts are zero.
+func storedPrices(fields CommonFields) []validate.PriceField {
+	if fields.DiscountType != TypeMealsIncluded {
+		return fields.Prices
+	}
+
+	prices := make([]validate.PriceField, 0, len(fields.Prices))
+	for _, price := range fields.Prices {
+		prices = append(prices, validate.PriceField{
+			CurrencyCode: price.CurrencyCode,
+			AmountCents:  0,
+		})
+	}
+
+	return prices
+}
+
+// checkCutoff rejects a cutoff that is not in the future or is outside the
+// allowed range, unless it is the stored one.
+func checkCutoff(cutoff *time.Time, stored sql.NullInt64) error {
+	if cutoff == nil || cutoffToDB(cutoff) == stored {
+		return nil
+	}
+
+	if !cutoff.After(api.Now()) {
+		return ErrCutoffPast
+	}
+
+	return validate.CheckDate(*cutoff, stored)
 }
 
 func cutoffToDB(cutoff *time.Time) sql.NullInt64 {
@@ -134,12 +151,16 @@ func cutoffToDB(cutoff *time.Time) sql.NullInt64 {
 func replacePrices(
 	ctx context.Context,
 	q *database.Queries,
-	formID, discountID []byte,
+	item validate.FormItemPath,
 	prices []validate.PriceField,
 ) error {
-	return pricing.ReplacePrices(ctx, q, formID, prices,
-		func() error { return q.DeleteDiscountPrices(ctx, discountID) },
-		func(price validate.PriceField) error {
+	discountID := item.ID[:]
+
+	err := pricing.ReplacePrices(ctx, q, pricing.Replacement{
+		FormID:    item.FormID[:],
+		Prices:    prices,
+		DeleteAll: func() error { return q.DeleteDiscountPrices(ctx, discountID) },
+		InsertOne: func(price validate.PriceField) error {
 			return q.InsertDiscountPrice(
 				ctx,
 				database.InsertDiscountPriceParams{
@@ -149,5 +170,14 @@ func replacePrices(
 				},
 			)
 		},
-	)
+	})
+	if err != nil {
+		return fmt.Errorf(
+			"replace prices of discount %s: %w",
+			api.UUIDString(discountID),
+			err,
+		)
+	}
+
+	return nil
 }

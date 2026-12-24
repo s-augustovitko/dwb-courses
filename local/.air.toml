@@ -1,10 +1,10 @@
 #:schema https://json.schemastore.org/any.json
 
 root = "/app"
-tmp_dir = "tmp"
 
 [build]
   args_bin = ["--config", "/app/config/local.yaml"]
   entrypoint = "/app/tmp/main"
-  cmd = "CGO_ENABLED=1 go build -o /app/tmp/main /app/cmd/..."
-  include_ext = ["go"]
+  # Applies the migrations before each start, like the migrate unit on the server
+  cmd = "go build -ldflags \"-X main.version=$(cat /app/VERSION)\" -o /app/tmp/main /app/cmd/... && /app/tmp/main -migrate /data/main.db"
+  include_ext = ["go", "sql"]

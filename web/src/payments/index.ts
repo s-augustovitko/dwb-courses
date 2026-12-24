@@ -9,8 +9,6 @@ export * from "./types";
 export function createPaymentProvider(
   config: PaymentConfig,
 ): PaymentProvider | null {
-  if (!config.enabled) return null;
-
   switch (config.provider) {
     case "culqi":
       return createCulqiProvider(config);

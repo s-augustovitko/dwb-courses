@@ -1,42 +1,44 @@
-import { createForm, getValue, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect, createResource } from "solid-js";
+import { createForm, Field, Form, getInput } from "@formisch/solid/v2";
+import { type Component, createMemo, Errored, Loading, Show } from "solid-js";
 import * as v from "valibot";
 import { Modal, ModalFooter, MoneyInput, Select } from "~/components/global";
-import type { CartLine, Discount, StaffRegistration } from "~/models";
-import { useNotifications } from "~/stores";
+import { ModalPlaceholder } from "~/components/layout";
+import { sumCents } from "~/components/registration";
+import type { Discount, StaffRegistration } from "~/models";
 import {
   amountField,
   errorText,
   formatCents,
-  loadedValue,
   MAX_CENTS,
   Method,
   moneyError,
   parseMoneyToCents,
-  request,
 } from "~/utils";
-import { useStaffAction } from "./staffAction";
-import type { ActionProps } from "./types";
+import { fetchManualDiscounts } from "./requests";
+import { type ActionProps, sameRegistration } from "./types";
 
-const totalCents = (lines: CartLine[]) =>
-  lines.reduce((total, line) => total + line.amountCents, 0);
-
-/** What discounts may still take: the server refuses manual discounts that would eat the donation. */
+/** The server refuses manual discounts that would eat the donation. */
 const maxDiscountCents = (reg: StaffRegistration) =>
   Math.max(
-    totalCents(reg.sessions) +
-      totalCents(reg.meals) -
-      totalCents(reg.discounts),
+    sumCents(reg.sessions) + sumCents(reg.meals) - sumCents(reg.discounts),
     0,
   );
 
-const discountSchema = (
-  roomCents: number,
-  roomMessage: string,
+const catalogPrice = (
+  discounts: Discount[],
+  discountId: string,
   currencyCode: string,
-  catalogCents: (discountId: string) => number | undefined,
 ) =>
-  v.pipe(
+  discounts
+    .find((item) => item.id === discountId)
+    ?.prices.find((price) => price.currencyCode === currencyCode);
+
+const discountSchema = (reg: StaffRegistration, discounts: Discount[]) => {
+  const roomCents = maxDiscountCents(reg);
+  const catalogCents = (discountId: string) =>
+    catalogPrice(discounts, discountId, reg.currencyCode)?.amountCents;
+
+  return v.pipe(
     v.object({
       discountId: v.pipe(v.string(), v.nonEmpty("Selecciona un descuento")),
       amount: amountField({
@@ -50,9 +52,8 @@ const discountSchema = (
       v.partialCheck(
         [["discountId"], ["amount"]],
         (input) =>
-          input.amount.trim() !== "" ||
-          catalogCents(input.discountId) !== undefined,
-        `Este descuento no tiene precio en ${currencyCode}; escribe el monto`,
+          input.amount !== "" || catalogCents(input.discountId) !== undefined,
+        `Este descuento no tiene precio en ${reg.currencyCode}; escribe el monto`,
       ),
       ["amount"],
     ),
@@ -61,123 +62,137 @@ const discountSchema = (
       v.partialCheck(
         [["discountId"], ["amount"]],
         (input) =>
-          (input.amount.trim()
+          (input.amount
             ? (parseMoneyToCents(input.amount) ?? 0)
             : (catalogCents(input.discountId) ?? 0)) <= roomCents,
-        roomMessage,
+        `No puede superar lo que queda por descontar de sesiones y comidas (${formatCents(reg.currencyCode, roomCents)})`,
       ),
       ["amount"],
     ),
   );
+};
 
-type DiscountSchema = v.InferInput<ReturnType<typeof discountSchema>>;
+export const DiscountModal: Component<ActionProps> = (props) => (
+  <Show when={props.open}>
+    <DiscountLoader {...props} />
+  </Show>
+);
 
-export const DiscountModal: Component<ActionProps> = (props) => {
-  const notifications = useNotifications();
-  const send = useStaffAction(props);
+const TITLE = "Agregar descuento";
 
-  const [discounts] = createResource(
-    () => (props.open ? props.reg.formId : null),
-    async (formId) => {
-      try {
-        const all = await request<Discount[]>(
-          `form/${encodeURIComponent(formId)}/discount`,
-          Method.GET,
-        );
-        return all.filter((item) => item.discountType === "OTHER");
-      } catch (err) {
-        notifications.error(errorText(err));
-        return [];
-      }
-    },
+const DiscountLoader: Component<ActionProps> = (props) => {
+  const discounts = createMemo(() => fetchManualDiscounts(props.reg.formId));
+
+  return (
+    <Errored
+      fallback={(err) => (
+        <ModalPlaceholder
+          title={TITLE}
+          submitLabel="Agregar"
+          lines={2}
+          error={errorText(err())}
+          onClose={props.onClose}
+        />
+      )}
+    >
+      <Loading
+        fallback={
+          <ModalPlaceholder
+            title={TITLE}
+            submitLabel="Agregar"
+            lines={2}
+            onClose={props.onClose}
+          />
+        }
+      >
+        <Show when={discounts()}>
+          {(loaded) => <DiscountForm {...props} discounts={loaded()} />}
+        </Show>
+      </Loading>
+    </Errored>
   );
+};
 
-  const catalogPrice = (discountId: string | undefined) =>
-    loadedValue(discounts)
-      ?.find((item) => item.id === discountId)
-      ?.prices.find((p) => p.currencyCode === props.reg.currencyCode);
-  const schema = () => {
-    const room = maxDiscountCents(props.reg);
-    return discountSchema(
-      room,
-      `No puede superar lo que queda por descontar de sesiones y comidas (${formatCents(props.reg.currencyCode, room)})`,
-      props.reg.currencyCode,
-      (id) => catalogPrice(id)?.amountCents,
-    );
-  };
+type FormProps = ActionProps & {
+  discounts: Discount[];
+};
 
-  const [form, { Form, Field }] = createForm<DiscountSchema>({
-    validate: (values) => valiForm<DiscountSchema>(schema())(values),
-    validateOn: "change",
-  });
-
-  createEffect(() => {
-    if (props.open) {
-      reset(form, { initialValues: { discountId: "", amount: "" } });
-    }
-  });
+const DiscountForm: Component<FormProps> = (props) => {
+  // Built for the registration and its form's discounts as they are when the modal opens.
+  const reg = createMemo(() => props.reg, { equals: sameRegistration });
+  const form = createMemo(() =>
+    createForm({
+      schema: discountSchema(reg(), props.discounts),
+      initialInput: { discountId: "", amount: "" },
+      validate: "change",
+    }),
+  );
 
   const options = () => [
     { value: "", label: "Selecciona un descuento manual" },
-    ...(loadedValue(discounts) ?? []).map((item) => ({
-      value: item.id,
-      label: item.name,
-    })),
+    ...props.discounts.map((item) => ({ value: item.id, label: item.name })),
   ];
 
-  const catalogHint = (discountId: string | undefined) => {
+  const catalogHint = () => {
+    const discountId = getInput(form(), { path: ["discountId"] });
     if (!discountId) return "Déjalo vacío para usar el precio del catálogo";
-    const price = catalogPrice(discountId);
+    const price = catalogPrice(
+      props.discounts,
+      discountId,
+      props.reg.currencyCode,
+    );
     return price
       ? `Si lo dejas vacío se usa ${formatCents(props.reg.currencyCode, price.amountCents)}`
       : `Sin precio de catálogo en ${props.reg.currencyCode}`;
   };
 
-  async function submit(values: DiscountSchema) {
-    const parsed = v.parse(schema(), values);
-    const cents = parsed.amount ? parseMoneyToCents(parsed.amount) : null;
-    await send("/discounts", Method.POST, {
-      discountId: parsed.discountId,
+  function submit(output: { discountId: string; amount: string }) {
+    const cents = output.amount ? parseMoneyToCents(output.amount) : null;
+    return props.onSave("/discounts", Method.POST, {
+      discountId: output.discountId,
       ...(cents === null ? {} : { amountCents: cents }),
     });
   }
 
   return (
-    <Form onSubmit={submit}>
+    <Form of={form()} onSubmit={submit}>
       <Modal
-        open={props.open}
-        title="Agregar descuento"
+        open
+        title={TITLE}
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel="Agregar"
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="discountId">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["discountId"]}>
+          {(field) => (
             <Select
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
-              disabled={discounts.loading}
               label="Descuento"
               options={options()}
             />
           )}
         </Field>
-        <Field name="amount">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["amount"]}>
+          {(field) => (
             <MoneyInput
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label={`Monto (${props.reg.currencyCode}, opcional)`}
-              hint={catalogHint(getValue(form, "discountId"))}
+              hint={catalogHint()}
             />
           )}
         </Field>

@@ -1,6 +1,11 @@
 package discount
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -25,7 +30,28 @@ func (s server) UpdateOrder(c fiber.Ctx) error {
 	ctx, cancel := s.Cfg().MdCtx(c)
 	defer cancel()
 
-	err := api.WithTx(ctx, s, s.Logger(c), func(q *database.Queries) error {
+	if err := s.updateOrder(ctx, s.Logger(c), body); err != nil {
+		return updateOrderError(err)
+	}
+
+	return api.Success(c, true)
+}
+
+func updateOrderError(err error) error {
+	switch {
+	case errors.Is(err, ErrIncompleteOrder):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
+}
+
+func (s server) updateOrder(
+	ctx context.Context,
+	logger *slog.Logger,
+	body updateOrderRequest,
+) error {
+	return api.WithTx(ctx, s, logger, func(q *database.Queries) error {
 		active, err := q.ListDiscountsByForm(
 			ctx,
 			database.ListDiscountsByFormParams{
@@ -34,11 +60,15 @@ func (s server) UpdateOrder(c fiber.Ctx) error {
 			},
 		)
 		if err != nil {
-			return api.Error(api.ErrorTypeFromSQL(err), err)
+			return fmt.Errorf(
+				"list active discounts of form %s: %w",
+				body.FormID,
+				err,
+			)
 		}
 
 		if len(active) != len(body.Items) {
-			return api.Error(api.ErrorTypeBadRequest, nil)
+			return ErrIncompleteOrder
 		}
 
 		for _, item := range body.Items {
@@ -49,15 +79,14 @@ func (s server) UpdateOrder(c fiber.Ctx) error {
 					FormID:    body.FormID[:],
 				}),
 			); err != nil {
-				return err
+				return fmt.Errorf(
+					"set order of discount %s: %w",
+					item.ID,
+					err,
+				)
 			}
 		}
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	return api.Success(c, true)
 }

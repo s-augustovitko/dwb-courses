@@ -1,67 +1,74 @@
-import { type Component, type JSX, splitProps } from "solid-js";
+import { type Component, omit, Show } from "solid-js";
+import {
+  type FieldElementProps,
+  type FieldErrorProps,
+  fieldAria,
+  fieldId,
+  shownError,
+} from "./fieldError";
 
-type Props = {
-  label?: string;
-  hint?: string;
-  error?: string;
-  type?: "email" | "number" | "password" | "tel" | "text";
-  inputmode?:
-    | "decimal"
-    | "email"
-    | "none"
-    | "numeric"
-    | "search"
-    | "tel"
-    | "text"
-    | "url";
-  value?: string;
-  min?: string;
-  max?: string;
-  step?: string;
-  disabled?: boolean;
-  required?: boolean;
-  name: string;
-  ref?: (element: HTMLInputElement) => void;
-  onInput?: JSX.EventHandler<HTMLInputElement, InputEvent>;
-  onChange?: JSX.EventHandler<HTMLInputElement, Event>;
-  onBlur?: JSX.EventHandler<HTMLInputElement, FocusEvent>;
-};
+type Props = FieldElementProps<HTMLInputElement> &
+  FieldErrorProps & {
+    label?: string;
+    hint?: string;
+    type?: "email" | "number" | "password" | "tel" | "text";
+    inputmode?:
+      | "decimal"
+      | "email"
+      | "none"
+      | "numeric"
+      | "search"
+      | "tel"
+      | "text"
+      | "url";
+    autocomplete?: string;
+    value?: string;
+    min?: string;
+    max?: string;
+    step?: string;
+    disabled?: boolean;
+    required?: boolean;
+  };
 
 export const Input: Component<Props> = (props) => {
-  const [, inputProps] = splitProps(props, ["label", "error", "hint"]);
+  const inputProps = omit(
+    props,
+    "label",
+    "error",
+    "hint",
+    "edited",
+    "submitted",
+  );
+  const error = () => shownError(props);
+  const id = () => fieldId(props.name);
 
   return (
-    <fieldset class="field">
-      <label class="label" for={props.name}>
+    <div class="field">
+      <label class="label" for={id()}>
         {props.label} {props.required ? <span>*</span> : ""}
       </label>
 
       <div class="control">
         <input
           {...inputProps}
-          class="input"
-          classList={{ "is-danger": Boolean(props.error) }}
-          id={props.name}
+          class={["input", { "is-danger": Boolean(error()) }]}
+          id={id()}
           value={props.value ?? ""}
           placeholder={props.label}
-          aria-invalid={Boolean(props.error)}
-          aria-errormessage={props.error ? `${props.name}-error` : undefined}
-          aria-describedby={
-            props.hint && !props.error ? `${props.name}-hint` : undefined
-          }
+          {...fieldAria(id(), error(), props.hint)}
         />
       </div>
 
-      {props.error && (
-        <small class="help is-danger" id={`${props.name}-error`}>
-          {props.error}
+      <Show when={error()}>
+        <small class="help is-danger" id={`${id()}-error`}>
+          {error()}
         </small>
-      )}
-      {props.hint && !props.error && (
-        <small class="help" id={`${props.name}-hint`}>
+      </Show>
+      <Show when={props.hint && !error()}>
+        <small class="help" id={`${id()}-hint`}>
           {props.hint}
         </small>
-      )}
-    </fieldset>
+      </Show>
+    </div>
   );
 };

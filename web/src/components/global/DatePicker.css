@@ -1,5 +1,9 @@
-.date-picker-menu {
+/* 100% of the viewport without its scrollbar, unlike 100vw; the menu scrolls when limited. */
+.dropdown .date-picker-menu {
+  position: fixed;
   width: 20rem;
+  max-width: calc(100% - 1rem);
+  overflow-y: auto;
 }
 
 .date-picker-day {
@@ -22,7 +26,7 @@
 
 .date-picker-day.is-today {
   font-weight: 700;
-  color: var(--bulma-primary);
+  color: var(--bulma-primary-on-scheme);
 }
 
 .date-picker-day.is-selected {

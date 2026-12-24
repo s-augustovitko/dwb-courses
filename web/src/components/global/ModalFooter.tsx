@@ -1,4 +1,5 @@
 import type { Component } from "solid-js";
+import { BusyButton } from "./BusyButton";
 
 type Props = {
   submitLabel: string;
@@ -10,26 +11,29 @@ type Props = {
 
 export const ModalFooter: Component<Props> = (props) => (
   <div class="buttons">
-    <button
+    <BusyButton
       type="button"
       class="button"
-      onClick={props.onCancel}
-      disabled={props.loading}
+      busy={Boolean(props.loading)}
+      onClick={() => props.onCancel()}
     >
       Cancelar
-    </button>
+    </BusyButton>
 
-    <button
+    <BusyButton
       type="submit"
-      class="button"
-      classList={{
-        "is-success": !props.danger,
-        "is-danger": props.danger,
-        "is-loading": props.loading,
-      }}
-      disabled={props.loading || props.disabled}
+      class={[
+        "button",
+        {
+          "is-success": !props.danger,
+          "is-danger": props.danger,
+          "is-loading": props.loading,
+        },
+      ]}
+      busy={Boolean(props.loading)}
+      disabled={props.disabled}
     >
       {props.submitLabel}
-    </button>
+    </BusyButton>
   </div>
 );

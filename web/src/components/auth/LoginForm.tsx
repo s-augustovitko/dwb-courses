@@ -1,16 +1,17 @@
-import { createForm, type SubmitHandler, valiForm } from "@modular-forms/solid";
-import { type Component, createSignal } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { action, type Component } from "solid-js";
 import * as v from "valibot";
-import { Input } from "~/components/global";
+import { BusyButton, Input } from "~/components/global";
 import { useNotifications } from "~/stores";
 import {
   emailField,
   Method,
-  maxChars,
+  maxCodePoints,
   REQUIRED,
   request,
   runAction,
   singleLine,
+  usePageTitle,
 } from "~/utils";
 
 type Props = {
@@ -19,32 +20,24 @@ type Props = {
 
 export const LoginForm: Component<Props> = (props) => {
   const notifications = useNotifications();
-  const [loading, setLoading] = createSignal<boolean>(false);
+  usePageTitle(() => "Iniciar sesión");
 
-  const [_, { Form, Field }] = createForm<LoginFormSchema>({
-    validate: valiForm(loginFormSchema),
-    validateOn: "change",
-    initialValues: {
-      email: "",
-      password: "",
-    },
+  const form = createForm({
+    schema: loginFormSchema,
+    initialInput: { email: "", password: "" },
+    validate: "change",
+  });
+  const loading = () => form.isSubmitting;
+  const logIn = action(function* (values: LoginFormSchema) {
+    yield request<null>("auth/login", Method.POST, { body: values });
   });
 
-  const handleSubmit: SubmitHandler<LoginFormSchema> = async (values) => {
-    setLoading(true);
-    await runAction({
-      action: () =>
-        request<null>(
-          "auth/login",
-          Method.POST,
-          undefined,
-          v.parse(loginFormSchema, values),
-        ),
+  const handleSubmit = (values: LoginFormSchema) =>
+    runAction({
+      action: () => logIn(values),
       notify: notifications,
       onSuccess: props.onSuccess,
     });
-    setLoading(false);
-  };
 
   return (
     <div class="card container is-max-tablet">
@@ -52,45 +45,51 @@ export const LoginForm: Component<Props> = (props) => {
         <h1 class="title">Administración</h1>
         <p class="subtitle">Iniciar sesión</p>
 
-        <Form onSubmit={handleSubmit}>
-          <Field name="email">
-            {(field, props) => (
+        <Form of={form} onSubmit={handleSubmit}>
+          <Field of={form} path={["email"]}>
+            {(field) => (
               <Input
-                {...props}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={form.isSubmitted}
                 required
                 label="Correo"
                 type="email"
                 inputmode="email"
-                disabled={loading()}
+                autocomplete="username"
               />
             )}
           </Field>
 
-          <Field name="password">
-            {(field, props) => (
+          <Field of={form} path={["password"]}>
+            {(field) => (
               <Input
-                {...props}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={form.isSubmitted}
                 required
                 label="Contraseña"
                 type="password"
-                disabled={loading()}
+                autocomplete="current-password"
               />
             )}
           </Field>
 
           <div class="field">
-            <button
-              class="button is-primary is-fullwidth"
-              classList={{ "is-loading": loading() }}
+            <BusyButton
+              class={[
+                "button is-primary is-fullwidth",
+                { "is-loading": loading() },
+              ]}
               type="submit"
-              disabled={loading()}
+              busy={loading()}
             >
               Iniciar sesión
-            </button>
+            </BusyButton>
           </div>
         </Form>
       </div>
@@ -103,7 +102,7 @@ const loginFormSchema = v.object({
   password: v.pipe(
     v.string(),
     v.nonEmpty(REQUIRED),
-    v.maxLength(254, maxChars(254)),
+    maxCodePoints(254),
     singleLine(),
   ),
 });

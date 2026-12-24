@@ -60,6 +60,10 @@ const localPagingData = <T>(data: T[], page: number) => {
   return data.slice(start, start + PAGE_SIZE);
 };
 
+// Filtering and sorting build new arrays; equal rows keep the old one so readers don't re-run.
+const sameRows = <T>(a: T[], b: T[]) =>
+  a.length === b.length && a.every((row, index) => row === b[index]);
+
 export function createLocalTable<T extends Record<string, unknown>>(
   data: () => T[] | undefined,
   searchFields: SearchField<T>[],
@@ -69,16 +73,20 @@ export function createLocalTable<T extends Record<string, unknown>>(
   const [sortDir, setSortDir] = createSignal<SortDir>("asc");
   const [page, setPage] = createSignal(1);
 
-  const sorted = createMemo(() =>
-    localSortData(
-      localFilterData(data(), searchFields, search()),
-      sortKey(),
-      sortDir(),
-    ),
+  const sorted = createMemo(
+    () =>
+      localSortData(
+        localFilterData(data(), searchFields, search()),
+        sortKey(),
+        sortDir(),
+      ),
+    { equals: sameRows },
   );
   const totalPages = createMemo(() => localPagingTotalPages(sorted()));
   const currentPage = createMemo(() => Math.min(page(), totalPages()));
-  const paged = createMemo(() => localPagingData(sorted(), currentPage()));
+  const paged = createMemo(() => localPagingData(sorted(), currentPage()), {
+    equals: sameRows,
+  });
 
   function setSearch(value: string) {
     setSearchText(value);
@@ -117,4 +125,10 @@ export function toggleValue(
 ): string[] {
   const rest = values.filter((v) => v !== value);
   return checked ? [...rest, value] : rest;
+}
+
+/** A list's empty text: what the search found nothing for while there is one, else `emptyText`. */
+export function emptyListText(search: string, emptyText: string): string {
+  const searched = search.trim();
+  return searched ? `No hay resultados para "${searched}"` : emptyText;
 }

@@ -1,61 +1,75 @@
-import { type Component, type JSX, splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, children, omit, Show } from "solid-js";
 import "./Switch.css";
 import { type Color, colorClass } from "~/utils";
+import {
+  type FieldElementProps,
+  type FieldErrorProps,
+  fieldAria,
+  fieldId,
+  shownError,
+} from "./fieldError";
 
-type Props = {
-  label?: JSX.Element;
-  hint?: string;
-  error?: string;
-  color?: Color;
-  disabled?: boolean;
-  required?: boolean;
-  checked?: boolean;
-  name: string;
-  ref?: (element: HTMLInputElement) => void;
-  onInput?: JSX.EventHandler<HTMLInputElement, InputEvent>;
-  onChange?: JSX.EventHandler<HTMLInputElement, Event>;
-  onBlur?: JSX.EventHandler<HTMLInputElement, FocusEvent>;
-};
+type Props = FieldElementProps<HTMLInputElement> &
+  FieldErrorProps & {
+    label?: JSX.Element;
+    hint?: string;
+    color?: Color;
+    disabled?: boolean;
+    required?: boolean;
+    checked?: boolean;
+  };
 
 export const Switch: Component<Props> = (props) => {
-  const [, inputProps] = splitProps(props, ["label", "error", "hint", "color"]);
+  const inputProps = omit(
+    props,
+    "label",
+    "error",
+    "hint",
+    "color",
+    "edited",
+    "submitted",
+  );
+  const error = () => shownError(props);
+  const id = () => fieldId(props.name);
+  // Resolved once: the label may be JSX (e.g. a link), which each read would create again.
+  const label = children(() => props.label);
 
   return (
-    <fieldset class="field">
+    <div class="field">
       <div class="control">
-        <label class={`switch ${colorClass(props)}`}>
+        <label
+          class={["switch", colorClass({ color: props.color, error: error() })]}
+        >
           <input
             {...inputProps}
             type="checkbox"
-            id={props.name}
+            id={id()}
             checked={props.checked ?? false}
-            aria-invalid={Boolean(props.error)}
-            aria-errormessage={props.error ? `${props.name}-error` : undefined}
-            aria-describedby={
-              props.hint && !props.error ? `${props.name}-hint` : undefined
-            }
+            aria-labelledby={label() ? `${id()}-label` : undefined}
+            {...fieldAria(id(), error(), props.hint)}
           />
 
           <span class="switch-slider" aria-hidden="true" />
 
-          {props.label && (
-            <span class="switch-label">
-              {props.label} {props.required ? <span>*</span> : ""}
+          <Show when={label()}>
+            <span class="switch-label" id={`${id()}-label`}>
+              {label()} {props.required ? <span>*</span> : ""}
             </span>
-          )}
+          </Show>
         </label>
       </div>
 
-      {props.error && (
-        <small class="help is-danger" id={`${props.name}-error`}>
-          {props.error}
+      <Show when={error()}>
+        <small class="help is-danger" id={`${id()}-error`}>
+          {error()}
         </small>
-      )}
-      {props.hint && !props.error && (
-        <small class="help" id={`${props.name}-hint`}>
+      </Show>
+      <Show when={props.hint && !error()}>
+        <small class="help" id={`${id()}-hint`}>
           {props.hint}
         </small>
-      )}
-    </fieldset>
+      </Show>
+    </div>
   );
 };

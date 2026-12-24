@@ -1,5 +1,5 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import { Input, Modal, ModalFooter, Select } from "~/components/global";
 import { type Role, roleMap, roleOptions } from "~/models";
@@ -19,54 +19,65 @@ const createUserSchema = v.object({
 
 export type CreateUserSchema = v.InferOutput<typeof createUserSchema>;
 
-export const CreateUserModal: Component<Props> = (props) => {
-  const [form, { Form, Field }] = createForm<CreateUserSchema>({
-    validate: valiForm(createUserSchema),
-    validateOn: "change",
-    initialValues: { name: "", email: "", role: "READER" },
-  });
+const initialInput = (): CreateUserSchema => ({
+  name: "",
+  email: "",
+  role: "READER",
+});
 
-  createEffect(() => {
-    if (props.open) {
-      reset(form);
-    }
-  });
+export const CreateUserModal: Component<Props> = (props) => (
+  <Show when={props.open}>
+    <CreateUserForm {...props} />
+  </Show>
+);
+
+const CreateUserForm: Component<Props> = (props) => {
+  // Every opening starts from an empty form.
+  const form = createMemo(() =>
+    createForm({
+      schema: createUserSchema,
+      initialInput: initialInput(),
+      validate: "change",
+    }),
+  );
 
   return (
-    <Form
-      onSubmit={(values) => props.onSubmit(v.parse(createUserSchema, values))}
-    >
+    <Form of={form()} onSubmit={(output) => props.onSubmit(output)}>
       <Modal
-        open={props.open}
+        open
         title="Crear usuario"
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel="Crear"
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="name">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["name"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Nombre completo"
             />
           )}
         </Field>
 
-        <Field name="email">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["email"]}>
+          {(field) => (
             <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Correo"
               type="email"
@@ -75,12 +86,14 @@ export const CreateUserModal: Component<Props> = (props) => {
           )}
         </Field>
 
-        <Field name="role">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["role"]}>
+          {(field) => (
             <Select
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               required
               label="Rol"
               options={roleOptions}

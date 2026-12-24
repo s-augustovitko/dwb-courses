@@ -16,7 +16,7 @@ concurrency:
 jobs:
   go:
     name: Lint Go
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
@@ -30,10 +30,12 @@ jobs:
       - run: golangci-lint run
       # --diff exits 1 on unformatted files instead of rewriting them
       - run: golangci-lint fmt --diff
+      - run: infra/scripts/check-version.sh
+      - run: infra/scripts/check-resources.sh
 
   web:
     name: Lint Web
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -44,5 +46,5 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v5.4.0
       - run: bun install --frozen-lockfile
-      # read-only equivalent of `bun run lint` (which writes fixes)
-      - run: bunx biome ci .
+      # Biome and oxlint (Solid v2-strict rules), read-only
+      - run: bun run lint

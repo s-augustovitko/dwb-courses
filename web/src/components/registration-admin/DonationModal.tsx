@@ -1,72 +1,77 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import { Modal, ModalFooter, MoneyInput } from "~/components/global";
+import type { StaffRegistration } from "~/models";
 import {
   centsToDecimal,
-  MAX_DONATION_CENTS,
   Method,
   optionalMoneyField,
   parseMoneyToCents,
 } from "~/utils";
-import { useStaffAction } from "./staffAction";
-import type { ActionProps } from "./types";
+import { type ActionProps, sameRegistration } from "./types";
 
-const donationSchema = v.object({
-  amount: optionalMoneyField(MAX_DONATION_CENTS),
-});
-
-type DonationSchema = v.InferInput<typeof donationSchema>;
-
-export const DonationModal: Component<ActionProps> = (props) => {
-  const send = useStaffAction(props);
-
-  const [form, { Form, Field }] = createForm<DonationSchema>({
-    validate: valiForm(donationSchema),
-    validateOn: "change",
+const donationSchema = (reg: StaffRegistration) =>
+  v.object({
+    amount: v.pipe(
+      optionalMoneyField(reg.maxDonationCents),
+      v.check(
+        (text) => !reg.disableDonation || !parseMoneyToCents(text),
+        "Este formulario no acepta donaciones",
+      ),
+    ),
   });
 
-  createEffect(() => {
-    if (props.open) {
-      reset(form, {
-        initialValues: {
-          amount:
-            props.reg.donationCents > 0
-              ? centsToDecimal(props.reg.donationCents)
-              : "",
-        },
-      });
-    }
-  });
+export const DonationModal: Component<ActionProps> = (props) => (
+  <Show when={props.open}>
+    <DonationForm {...props} />
+  </Show>
+);
 
-  async function submit(values: DonationSchema) {
-    const parsed = v.parse(donationSchema, values);
-    const cents = parsed.amount ? (parseMoneyToCents(parsed.amount) ?? 0) : 0;
-
-    await send("/donation", Method.PUT, { donationCents: cents });
-  }
+const DonationForm: Component<ActionProps> = (props) => {
+  // Built for the registration as it is when the modal opens.
+  const reg = createMemo(() => props.reg, { equals: sameRegistration });
+  const form = createMemo(() =>
+    createForm({
+      schema: donationSchema(reg()),
+      initialInput: {
+        amount:
+          reg().donationCents > 0 ? centsToDecimal(reg().donationCents) : "",
+      },
+      validate: "change",
+    }),
+  );
 
   return (
-    <Form onSubmit={submit}>
+    <Form
+      of={form()}
+      onSubmit={(output) =>
+        props.onSave("/donation", Method.PUT, {
+          donationCents: parseMoneyToCents(output.amount) ?? 0,
+        })
+      }
+    >
       <Modal
-        open={props.open}
+        open
         title="Editar donación"
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel="Guardar"
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
       >
-        <Field name="amount">
-          {(field, fieldProps) => (
+        <Field of={form()} path={["amount"]}>
+          {(field) => (
             <MoneyInput
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
+              {...field.props}
+              value={field.input}
+              error={field.errors?.[0]}
+              edited={field.isEdited}
+              submitted={form().isSubmitted}
               label={`Monto (${props.reg.currencyCode})`}
               hint={
                 props.reg.disableDonation

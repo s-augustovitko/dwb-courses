@@ -1,6 +1,8 @@
 package publicform
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -18,7 +20,7 @@ func (s server) List(c fiber.Ctx) error {
 
 	forms, err := database.New(s.DB()).ListEnabledFormTitles(ctx)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list enabled forms: %w", err)
 	}
 
 	out := make([]formSummary, 0, len(forms))

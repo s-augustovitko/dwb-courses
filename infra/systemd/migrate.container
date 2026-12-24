@@ -1,4 +1,4 @@
-# Runs on every api start (not kept active)
+# Runs on every api start
 [Unit]
 Description=Apply database migrations
 {% if litestream %}
@@ -8,9 +8,8 @@ After=litestream-restore.service
 
 [Container]
 Image=localhost/dwb-courses-api:current
-# Comes from api dockerfile
-Entrypoint=/server/goose
-Exec=-dir /server/migrations sqlite3 /data/main.db up
+# Needs no config or secrets: the binary embeds the migrations
+Exec=-migrate /data/main.db
 Volume=%h/app/data:/data
 Network=none
 UserNS=keep-id:uid=1001,gid=1001

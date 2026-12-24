@@ -1,20 +1,17 @@
-import type { Form, IdType, Price, PublicForm, PublicOption } from "~/models";
+import {
+  type DatedItem,
+  fetchDatedItems,
+  mealConfig,
+  sessionConfig,
+} from "~/components/dated-items";
+import type { Form, FormFields, IdType, PublicOption } from "~/models";
 import { Method, request } from "~/utils";
 
-type StaffItem = {
-  id: string;
-  name: string;
-  hintText: string;
-  prices: Price[];
-  sessionDate?: string;
-  mealDate?: string;
-};
-
-const toPublicOption = (item: StaffItem): PublicOption => ({
+const toPublicOption = (item: DatedItem): PublicOption => ({
   id: item.id,
   name: item.name,
   hintText: item.hintText,
-  date: item.sessionDate ?? item.mealDate ?? "",
+  date: item.date,
   prices: item.prices,
 });
 
@@ -22,15 +19,13 @@ const toPublicOption = (item: StaffItem): PublicOption => ({
 export async function fetchStaffForm(
   formId: string,
   withIdTypes = true,
-): Promise<PublicForm> {
-  const base = `form/${encodeURIComponent(formId)}`;
-  const active = { active: "true" };
+): Promise<FormFields> {
   const [form, sessions, meals, idTypes] = await Promise.all([
-    request<Form>(base, Method.GET),
-    request<StaffItem[]>(`${base}/session`, Method.GET, active),
-    request<StaffItem[]>(`${base}/meal`, Method.GET, active),
+    request<Form>(`form/${formId}`, Method.GET),
+    fetchDatedItems(sessionConfig, formId, true),
+    fetchDatedItems(mealConfig, formId, true),
     withIdTypes
-      ? request<IdType[]>("id-type", Method.GET, active)
+      ? request<IdType[]>("id-type", Method.GET, { query: { active: "true" } })
       : Promise.resolve([]),
   ]);
 

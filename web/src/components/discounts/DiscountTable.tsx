@@ -40,9 +40,10 @@ export const DiscountTable: Component<Props> = (props) => (
         <SortableRows
           items={props.discounts}
           getId={(discount) => discount.id}
+          getName={(discount) => discount.name}
           canSort={props.canWrite && props.isActive}
           colSpan={props.canWrite ? 5 : 4}
-          emptyText="No hay descuentos configurados"
+          emptyText={`No hay descuentos ${props.isActive ? "habilitados" : "deshabilitados"}`}
           onReorder={props.onReorder}
         >
           {(discount) => (

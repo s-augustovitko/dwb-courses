@@ -1,6 +1,8 @@
 package idtypes
 
 import (
+	"errors"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -8,6 +10,9 @@ import (
 	"dwb-courses/internal/database"
 	"dwb-courses/internal/validate"
 )
+
+// ErrIncompleteOrder means an order update did not list every active id type.
+var ErrIncompleteOrder = errors.New("the order must list every active id type")
 
 // Router registers id type routes.
 func Router(router fiber.Router, srv api.Server) {
@@ -28,21 +33,18 @@ type server struct {
 	api.Server
 }
 
-// CommonFields holds the id-type fields shared by create and update.
+// CommonFields holds the id-type fields shared by create and update; requests
+// embed it with validate:"validateFn=HoldsLetterDocuments".
 type CommonFields struct {
-	Label        string `json:"label"        validate:"required,max=100"`
+	Label        string `json:"label"        validate:"required,max=100,trimmed,singleline"`
 	MaxLen       int64  `json:"maxLen"       validate:"min=1,max=32"`
 	AllowLetters bool   `json:"allowLetters"`
 }
 
-// validateLetterLength rejects an id type whose max length can't hold a
-// lettered document.
-func (f CommonFields) validateLetterLength() error {
-	if f.AllowLetters && f.MaxLen < validate.MinLetterDocumentLen {
-		return api.Error(api.ErrorTypeBadRequest, nil)
-	}
-
-	return nil
+// HoldsLetterDocuments reports whether an id type that allows letters is long
+// enough for the shortest lettered document.
+func (f CommonFields) HoldsLetterDocuments() bool {
+	return !f.AllowLetters || f.MaxLen >= validate.MinLetterDocumentLen
 }
 
 type idTypeResponse struct {

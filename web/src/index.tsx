@@ -1,16 +1,17 @@
-/* @refresh reload */
 import "./index.css";
-import { render } from "solid-js/web";
-import "solid-devtools";
+import { render } from "@solidjs/web";
 import * as v from "valibot";
 
 import App from "./App";
+import { reloadOnStaleChunk } from "./utils";
 
-// Fallback for any valibot rule without its own message; the English defaults must never reach users.
+// Fallback for valibot rules without a message; English defaults must never reach users.
 v.setGlobalMessage("Valor inválido");
+// Formisch takes no parse config: stop at a field's first issue and run cross-field checks only
+// once every field is valid.
+v.setGlobalConfig({ abortPipeEarly: true });
 
-// A deploy removes the old lazy chunks an open tab still points to: reload to get the new ones.
-window.addEventListener("vite:preloadError", () => window.location.reload());
+window.addEventListener("vite:preloadError", reloadOnStaleChunk);
 
 // biome-ignore lint/style/noNonNullAssertion: index.html always defines #root.
 render(() => <App />, document.getElementById("root")!);

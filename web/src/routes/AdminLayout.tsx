@@ -1,6 +1,13 @@
-import { createMemo, type ParentComponent, Show } from "solid-js";
+import { createEffect, createMemo, type ParentComponent, Show } from "solid-js";
 import { LoginForm } from "~/components/auth";
-import { ErrorLoadingWrapper, Footer, NavBar } from "~/components/layout";
+import {
+  ErrorLoadingWrapper,
+  Footer,
+  focusMain,
+  MainContent,
+  NavBar,
+  SkipLink,
+} from "~/components/layout";
 import { SessionProvider, useSession } from "~/stores";
 
 const basePath = "/admin";
@@ -27,19 +34,28 @@ const AdminLayout: ParentComponent = (props) => (
 const AdminShell: ParentComponent = (props) => {
   const { isLoggedIn, refetch, canAdmin } = useSession();
 
+  // Logging in or out swaps the page without a navigation; focus follows as if it were one.
+  createEffect(
+    () => isLoggedIn(),
+    (loggedIn, previous) => {
+      if (previous !== undefined && loggedIn !== previous) focusMain();
+    },
+  );
+
   const routes = createMemo(() =>
     canAdmin() ? [...initialRoutes, ...adminRoutes] : initialRoutes,
   );
 
   return (
     <>
+      <SkipLink />
       <NavBar basePath={basePath} routes={isLoggedIn() ? routes() : []} />
 
-      <section class="section section-content">
+      <MainContent class="section section-content">
         <Show when={isLoggedIn()} fallback={<LoginForm onSuccess={refetch} />}>
           <ErrorLoadingWrapper>{props.children}</ErrorLoadingWrapper>
         </Show>
-      </section>
+      </MainContent>
 
       <Footer />
     </>

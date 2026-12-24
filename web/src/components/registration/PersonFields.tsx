@@ -1,29 +1,21 @@
-import { Field, type FormStore, toUpperCase } from "@modular-forms/solid";
-import { type Component, type ComponentProps, Show } from "solid-js";
+import { Field, type FormStore } from "@formisch/solid/v2";
+import { type Component, Show } from "solid-js";
 import { DatePicker, Input, Select } from "~/components/global";
-import type { PublicCountry, PublicForm } from "~/models";
+import type { FormFields, PublicCountry } from "~/models";
 import { calendarDateToLocal } from "~/utils";
-import { type PersonValues, travelDateRange } from "./validation";
+import { EmergencyContactFields } from "./EmergencyContactFields";
+import { DigitsInput, UppercaseInput } from "./PersonInputs";
+import { type PersonSchema, travelDateRange } from "./validation";
 
 type Props = {
-  of: FormStore<PersonValues>;
-  form: PublicForm;
+  of: FormStore<PersonSchema>;
+  form: FormFields;
   countries: PublicCountry[];
   /** Set when staff edit a registration: its saved dates may lie outside the window. */
   allowStoredDates?: boolean;
+  /** Lets the browser fill in the person's own data; staff type someone else's. */
+  autofill?: boolean;
 };
-
-// Writes the digits back too: when they equal the field value the input would not re-render.
-const DigitsInput: Component<ComponentProps<typeof Input>> = (props) => (
-  <Input
-    {...props}
-    inputmode="numeric"
-    onInput={(event) => {
-      event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "");
-      if (typeof props.onInput === "function") props.onInput(event);
-    }}
-  />
-);
 
 export const PersonFields: Component<Props> = (props) => {
   const dateRange = () => {
@@ -31,6 +23,8 @@ export const PersonFields: Component<Props> = (props) => {
     const { min, max } = travelDateRange();
     return { min: calendarDateToLocal(min), max: calendarDateToLocal(max) };
   };
+
+  const autocomplete = (token: string) => (props.autofill ? token : "off");
 
   const idTypeOptions = () => [
     { value: "", label: "Selecciona" },
@@ -50,27 +44,33 @@ export const PersonFields: Component<Props> = (props) => {
     <>
       <div class="field grid is-col-min-10">
         <div class="cell">
-          <Field of={props.of} name="firstName">
-            {(field, fieldProps) => (
+          <Field of={props.of} path={["firstName"]}>
+            {(field) => (
               <Input
-                {...fieldProps}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={props.of.isSubmitted}
                 required
                 label="Nombres"
+                autocomplete={autocomplete("given-name")}
               />
             )}
           </Field>
         </div>
         <div class="cell">
-          <Field of={props.of} name="lastName">
-            {(field, fieldProps) => (
+          <Field of={props.of} path={["lastName"]}>
+            {(field) => (
               <Input
-                {...fieldProps}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={props.of.isSubmitted}
                 required
                 label="Apellidos"
+                autocomplete={autocomplete("family-name")}
               />
             )}
           </Field>
@@ -79,12 +79,14 @@ export const PersonFields: Component<Props> = (props) => {
 
       <div class="field grid is-col-min-10">
         <div class="cell">
-          <Field of={props.of} name="idTypeId">
-            {(field, fieldProps) => (
+          <Field of={props.of} path={["idTypeId"]}>
+            {(field) => (
               <Select
-                {...fieldProps}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={props.of.isSubmitted}
                 required
                 label="Tipo de documento"
                 options={idTypeOptions()}
@@ -93,16 +95,14 @@ export const PersonFields: Component<Props> = (props) => {
           </Field>
         </div>
         <div class="cell">
-          <Field
-            of={props.of}
-            name="documentNumber"
-            transform={toUpperCase({ on: "input" })}
-          >
-            {(field, fieldProps) => (
-              <Input
-                {...fieldProps}
-                value={field.value}
-                error={field.error}
+          <Field of={props.of} path={["documentNumber"]}>
+            {(field) => (
+              <UppercaseInput
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={props.of.isSubmitted}
                 required
                 label="Número de documento"
               />
@@ -111,14 +111,17 @@ export const PersonFields: Component<Props> = (props) => {
         </div>
       </div>
 
-      <Field of={props.of} name="email">
-        {(field, fieldProps) => (
+      <Field of={props.of} path={["email"]}>
+        {(field) => (
           <Input
-            {...fieldProps}
-            value={field.value}
-            error={field.error}
+            {...field.props}
+            value={field.input}
+            error={field.errors?.[0]}
+            edited={field.isEdited}
+            submitted={props.of.isSubmitted}
             required
             label="Correo electrónico"
+            autocomplete={autocomplete("email")}
             type="email"
             inputmode="email"
           />
@@ -127,28 +130,34 @@ export const PersonFields: Component<Props> = (props) => {
 
       <div class="field grid is-col-min-10">
         <div class="cell">
-          <Field of={props.of} name="countryCode">
-            {(field, fieldProps) => (
+          <Field of={props.of} path={["countryCode"]}>
+            {(field) => (
               <Select
-                {...fieldProps}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={props.of.isSubmitted}
                 required
                 label="País (código)"
+                autocomplete={autocomplete("tel-country-code")}
                 options={countryOptions()}
               />
             )}
           </Field>
         </div>
         <div class="cell">
-          <Field of={props.of} name="phoneNumber">
-            {(field, fieldProps) => (
+          <Field of={props.of} path={["phoneNumber"]}>
+            {(field) => (
               <DigitsInput
-                {...fieldProps}
-                value={field.value}
-                error={field.error}
+                {...field.props}
+                value={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={props.of.isSubmitted}
                 required
                 label="Teléfono"
+                autocomplete={autocomplete("tel-national")}
               />
             )}
           </Field>
@@ -158,12 +167,14 @@ export const PersonFields: Component<Props> = (props) => {
       <Show when={props.form.showArrivalAndDeparture}>
         <div class="field grid is-col-min-10">
           <div class="cell">
-            <Field of={props.of} name="arrivalDate">
-              {(field, fieldProps) => (
+            <Field of={props.of} path={["arrivalDate"]}>
+              {(field) => (
                 <DatePicker
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
+                  {...field.props}
+                  value={field.input}
+                  error={field.errors?.[0]}
+                  edited={field.isEdited}
+                  submitted={props.of.isSubmitted}
                   label="Fecha de llegada (opcional)"
                   minDate={dateRange().min}
                   maxDate={dateRange().max}
@@ -172,12 +183,14 @@ export const PersonFields: Component<Props> = (props) => {
             </Field>
           </div>
           <div class="cell">
-            <Field of={props.of} name="departureDate">
-              {(field, fieldProps) => (
+            <Field of={props.of} path={["departureDate"]}>
+              {(field) => (
                 <DatePicker
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
+                  {...field.props}
+                  value={field.input}
+                  error={field.errors?.[0]}
+                  edited={field.isEdited}
+                  submitted={props.of.isSubmitted}
                   label="Fecha de salida (opcional)"
                   minDate={dateRange().min}
                   maxDate={dateRange().max}
@@ -191,24 +204,28 @@ export const PersonFields: Component<Props> = (props) => {
       <Show when={props.form.showInsurance}>
         <div class="field grid is-col-min-10">
           <div class="cell">
-            <Field of={props.of} name="insuranceProvider">
-              {(field, fieldProps) => (
+            <Field of={props.of} path={["insuranceProvider"]}>
+              {(field) => (
                 <Input
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
+                  {...field.props}
+                  value={field.input}
+                  error={field.errors?.[0]}
+                  edited={field.isEdited}
+                  submitted={props.of.isSubmitted}
                   label="Seguro médico (opcional)"
                 />
               )}
             </Field>
           </div>
           <div class="cell">
-            <Field of={props.of} name="insurancePolicyNumber">
-              {(field, fieldProps) => (
+            <Field of={props.of} path={["insurancePolicyNumber"]}>
+              {(field) => (
                 <Input
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
+                  {...field.props}
+                  value={field.input}
+                  error={field.errors?.[0]}
+                  edited={field.isEdited}
+                  submitted={props.of.isSubmitted}
                   label="Número de póliza (opcional)"
                 />
               )}
@@ -218,56 +235,7 @@ export const PersonFields: Component<Props> = (props) => {
       </Show>
 
       <Show when={props.form.showEmergencyContact}>
-        <h3 class="title is-5 mt-5">Contacto de emergencia</h3>
-        <Field of={props.of} name="emergencyContactName">
-          {(field, fieldProps) => (
-            <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
-              label="Nombre (opcional)"
-            />
-          )}
-        </Field>
-        <div class="field grid is-col-min-10">
-          <div class="cell">
-            <Field of={props.of} name="emergencyContactCountryCode">
-              {(field, fieldProps) => (
-                <Select
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
-                  label="País (código)"
-                  options={countryOptions()}
-                />
-              )}
-            </Field>
-          </div>
-          <div class="cell">
-            <Field of={props.of} name="emergencyContactPhone">
-              {(field, fieldProps) => (
-                <DigitsInput
-                  {...fieldProps}
-                  value={field.value}
-                  error={field.error}
-                  label="Teléfono (opcional)"
-                />
-              )}
-            </Field>
-          </div>
-        </div>
-        <Field of={props.of} name="emergencyContactEmail">
-          {(field, fieldProps) => (
-            <Input
-              {...fieldProps}
-              value={field.value}
-              error={field.error}
-              label="Correo (opcional)"
-              type="email"
-              inputmode="email"
-            />
-          )}
-        </Field>
+        <EmergencyContactFields of={props.of} countries={countryOptions()} />
       </Show>
     </>
   );

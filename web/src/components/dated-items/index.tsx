@@ -1,12 +1,18 @@
-import type { Component } from "solid-js";
-import type { CurrencyRef, PricedItem } from "~/models";
-import { mealConfig, sessionConfig } from "./config";
+import type { Component, StoreSetter } from "solid-js";
+import type { CurrencyRef } from "~/models";
+import { type DatedItem, mealConfig, sessionConfig } from "./config";
 import { DatedItemsSection } from "./DatedItemsSection";
+
+export { type DatedItem, mealConfig, sessionConfig } from "./config";
+export * from "./requests";
 
 type Props = {
   formId: string;
+  isActive: boolean;
   currencies: CurrencyRef[];
-  onItems?: (items: PricedItem[]) => void;
+  items: DatedItem[];
+  setItems: StoreSetter<DatedItem[]>;
+  onRefresh: () => void;
 };
 
 export const SessionsSection: Component<Props> = (props) => (

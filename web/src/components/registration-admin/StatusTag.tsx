@@ -12,7 +12,7 @@ const LABELS: Record<RegistrationStatus, { text: string; color: string }> = {
 };
 
 export const StatusTag: Component<{ status: RegistrationStatus }> = (props) => (
-  <span class={`tag ${LABELS[props.status].color}`}>
+  <span class={["tag", LABELS[props.status].color]}>
     {LABELS[props.status].text}
   </span>
 );

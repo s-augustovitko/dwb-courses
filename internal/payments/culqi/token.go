@@ -26,7 +26,7 @@ func (c *Client) TokenEmail(
 		nil,
 	)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("culqi get token: %w", err)
 	}
 
 	if status == http.StatusNotFound {
@@ -39,7 +39,7 @@ func (c *Client) TokenEmail(
 
 	var token tokenResponse
 	if err := json.Unmarshal(raw, &token); err != nil {
-		return "", err
+		return "", fmt.Errorf("culqi decode token: %w", err)
 	}
 
 	if token.Email == "" {

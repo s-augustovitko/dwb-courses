@@ -14,7 +14,7 @@ RETURNING *;
 
 -- name: ListEligibleDiscountsForSubmission :many
 -- Automatic discounts for a submission that selected every active session; a price row in its currency
--- means the discount is offered (MEALS_INCLUDED is worth the selected meals). EARLY_BIRD is checked against now.
+-- means the discount is offered (MEALS_INCLUDED is worth the selected meals). EARLY_BIRD is checked against the current time.
 WITH QueryContext AS (
     SELECT
         (
@@ -111,11 +111,13 @@ INSERT INTO discount_prices (
 
 -- name: ListDiscountPrices :many
 SELECT
-    discount_id,
-    currency_code,
-    amount_cents
-FROM discount_prices
-WHERE discount_id = ?;
+    dp.discount_id,
+    dp.currency_code,
+    dp.amount_cents
+FROM discount_prices dp
+JOIN currencies c ON c.code = dp.currency_code
+WHERE dp.discount_id = ?
+ORDER BY c.sort_order, c.code;
 
 -- name: GetDiscountPrice :one
 SELECT
@@ -133,12 +135,22 @@ DELETE FROM discount_prices
 WHERE discount_id = ?;
 
 -- name: ListDiscountsByForm :many
--- Admin-facing: all discounts for a form, filtered by active state.
 SELECT *
 FROM discounts
 WHERE
     form_id = ?
     AND is_active = ?
+ORDER BY sort_order;
+
+-- name: ListOfferedDiscountsByForm :many
+-- The discounts a registrant can pick: active, not OTHER and not past their cutoff.
+SELECT *
+FROM discounts
+WHERE
+    form_id = @form_id
+    AND is_active = TRUE
+    AND discount_type != 'OTHER'
+    AND (cutoff_date IS NULL OR unixepoch() <= cutoff_date)
 ORDER BY sort_order;
 
 -- name: GetNextDiscountSortOrder :one
@@ -171,6 +183,8 @@ SELECT
     dp.amount_cents
 FROM discount_prices dp
 JOIN discounts d ON d.id = dp.discount_id
+JOIN currencies c ON c.code = dp.currency_code
 WHERE
     d.form_id = ?
-    AND d.is_active = ?;
+    AND d.is_active = ?
+ORDER BY c.sort_order, c.code;

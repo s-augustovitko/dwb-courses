@@ -10,12 +10,12 @@ export type DashboardEarning = {
   paidCents: number;
 };
 
-export type DashboardStatusCount = {
+type DashboardStatusCount = {
   status: RegistrationStatus;
   people: number;
 };
 
-export type DashboardSessionCount = {
+type DashboardSessionCount = {
   sessionId: string;
   name: string;
   sessionDate: string;
@@ -24,7 +24,7 @@ export type DashboardSessionCount = {
   people: number;
 };
 
-export type DashboardMealCount = {
+type DashboardMealCount = {
   mealId: string;
   name: string;
   mealDate: string;
@@ -35,7 +35,7 @@ export type DashboardMealCount = {
   people: number;
 };
 
-export type DashboardPaymentTotal = {
+type DashboardPaymentTotal = {
   currencyCode: string;
   currencyName: string;
   method: PaymentMethod;
@@ -49,4 +49,6 @@ export type Dashboard = {
   sessions: DashboardSessionCount[];
   meals: DashboardMealCount[];
   payments: DashboardPaymentTotal[];
+  /** How many forms one filter may pick. */
+  maxFormIds: number;
 };

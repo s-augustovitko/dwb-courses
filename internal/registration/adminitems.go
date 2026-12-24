@@ -2,6 +2,8 @@ package registration
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -33,13 +35,33 @@ func (s server) AdminEditItems(c fiber.Ctx) error {
 		return api.Error(api.ErrorTypeBadRequest, err)
 	}
 
-	return s.editOrder(
-		c,
-		body.ID,
-		func(ctx context.Context, q *database.Queries, order database.GetOrderByIdRow) error {
-			return editItems(ctx, q, order, body)
+	ctx, cancel := s.Cfg().MdCtx(c)
+	defer cancel()
+
+	view, err := s.changeOrder(ctx, s.Logger(c), orderEdit{
+		orderID: body.ID,
+		guard:   s.requireEditable,
+		change: func(ctx context.Context, tx *sql.Tx, order database.GetOrderByIdRow) error {
+			return editItems(ctx, database.New(tx), order, body)
 		},
-	)
+	})
+	if err != nil {
+		return adminEditItemsError(err)
+	}
+
+	return api.Success(c, view)
+}
+
+func adminEditItemsError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotEditable):
+		return api.Error(api.ErrorTypeConflict, err)
+	case errors.Is(err, ErrInvalidSelection),
+		errors.Is(err, ErrOverrideNotAdded):
+		return api.Error(api.ErrorTypeBadRequest, err)
+	default:
+		return err
+	}
 }
 
 func editItems(
@@ -92,7 +114,8 @@ func editItems(
 		return err
 	}
 
-	if err := syncAutomaticDiscounts(ctx, q, form, sub, ref); err != nil {
+	reg := registrationRef{form: form, sub: sub, order: ref}
+	if err := syncAutomaticDiscounts(ctx, q, reg); err != nil {
 		return err
 	}
 
@@ -119,7 +142,7 @@ func overridePrices(
 
 	for _, override := range overrides {
 		if !addedIDs[override.ItemID] {
-			return nil, api.Error(api.ErrorTypeBadRequest, errOverrideNotAdded)
+			return nil, ErrOverrideNotAdded
 		}
 
 		prices[override.ItemID] = override.PriceCents
@@ -129,8 +152,7 @@ func overridePrices(
 }
 
 // diffKind compares the requested ids with the order's lines; lines already on
-// the order stay allowed
-// even if the item was deactivated since.
+// the order stay allowed even if the item was deactivated since.
 func diffKind(
 	ctx context.Context,
 	kind itemKind,
@@ -163,10 +185,7 @@ func diffItems(
 
 	for _, id := range requested {
 		if !allowed[id] {
-			return itemChanges{}, api.Error(
-				api.ErrorTypeBadRequest,
-				errItemNotOffered,
-			)
+			return itemChanges{}, errItemNotOffered
 		}
 
 		wanted[id] = true

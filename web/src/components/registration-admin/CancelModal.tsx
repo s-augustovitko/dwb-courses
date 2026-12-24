@@ -1,16 +1,14 @@
-import { createForm, reset, valiForm } from "@modular-forms/solid";
-import { type Component, createEffect, Show } from "solid-js";
+import { createForm, Field, Form } from "@formisch/solid/v2";
+import { type Component, createMemo, Show } from "solid-js";
 import * as v from "valibot";
 import { Modal, ModalFooter, Switch } from "~/components/global";
 import { formatCents, Method } from "~/utils";
-import { useStaffAction } from "./staffAction";
-import type { ActionProps } from "./types";
+import { type ActionProps, sameRegistration } from "./types";
 
 const cancelSchema = (receivedMoney: boolean) =>
   v.object({
-    // Optional: the switch only renders when money was received.
     confirmReceivedMoney: v.pipe(
-      v.optional(v.boolean(), false),
+      v.boolean(),
       v.check(
         (confirmed) => confirmed || !receivedMoney,
         "Confirma que se recibió dinero",
@@ -18,43 +16,43 @@ const cancelSchema = (receivedMoney: boolean) =>
     ),
   });
 
-type CancelSchema = v.InferInput<ReturnType<typeof cancelSchema>>;
+export const CancelModal: Component<ActionProps> = (props) => (
+  <Show when={props.open}>
+    <CancelForm {...props} />
+  </Show>
+);
 
-export const CancelModal: Component<ActionProps> = (props) => {
-  const send = useStaffAction(props);
-  const hasMoney = () => props.reg.paidCents > 0;
-
-  const [form, { Form, Field }] = createForm<CancelSchema>({
-    validate: (values) =>
-      valiForm<CancelSchema>(cancelSchema(hasMoney()))(values),
-    validateOn: "change",
-  });
-
-  createEffect(() => {
-    if (props.open) {
-      reset(form, { initialValues: { confirmReceivedMoney: false } });
-    }
-  });
-
-  async function submit(values: CancelSchema) {
-    const parsed = v.parse(cancelSchema(hasMoney()), values);
-    await send("/cancel", Method.POST, {
-      confirmReceivedMoney: parsed.confirmReceivedMoney,
-    });
-  }
+const CancelForm: Component<ActionProps> = (props) => {
+  // Built for the registration as it is when the modal opens.
+  const reg = createMemo(() => props.reg, { equals: sameRegistration });
+  const hasMoney = () => reg().paidCents > 0;
+  const form = createMemo(() =>
+    createForm({
+      schema: cancelSchema(hasMoney()),
+      initialInput: { confirmReceivedMoney: false },
+      validate: "change",
+    }),
+  );
 
   return (
-    <Form onSubmit={submit}>
+    <Form
+      of={form()}
+      onSubmit={(output) =>
+        props.onSave("/cancel", Method.POST, {
+          confirmReceivedMoney: output.confirmReceivedMoney,
+        })
+      }
+    >
       <Modal
-        open={props.open}
+        open
         title="Cancelar inscripción"
         onClose={props.onClose}
-        loading={form.submitting}
+        loading={form().isSubmitting}
         footer={
           <ModalFooter
             submitLabel="Cancelar inscripción"
             danger
-            loading={form.submitting}
+            loading={form().isSubmitting}
             onCancel={props.onClose}
           />
         }
@@ -72,12 +70,14 @@ export const CancelModal: Component<ActionProps> = (props) => {
             {formatCents(props.reg.currencyCode, props.reg.paidCents)}. Registra
             primero un reembolso si corresponde.
           </div>
-          <Field name="confirmReceivedMoney" type="boolean">
-            {(field, fieldProps) => (
+          <Field of={form()} path={["confirmReceivedMoney"]}>
+            {(field) => (
               <Switch
-                {...fieldProps}
-                checked={field.value}
-                error={field.error}
+                {...field.props}
+                checked={field.input}
+                error={field.errors?.[0]}
+                edited={field.isEdited}
+                submitted={form().isSubmitted}
                 label="Entiendo que se recibió dinero"
               />
             )}

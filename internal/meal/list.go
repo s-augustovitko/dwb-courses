@@ -1,6 +1,8 @@
 package meal
 
 import (
+	"fmt"
+
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
@@ -27,12 +29,15 @@ func (s server) List(c fiber.Ctx) error {
 
 	q := database.New(s.DB())
 
-	meals, err := q.ListMealsByForm(ctx, database.ListMealsByFormParams{
-		FormID:   params.FormID[:],
-		IsActive: params.Active,
-	})
+	meals, err := q.ListMealsByForm(
+		ctx,
+		database.ListMealsByFormParams{
+			FormID:   params.FormID[:],
+			IsActive: params.Active,
+		},
+	)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf("list meals of form %s: %w", params.FormID, err)
 	}
 
 	prices, err := q.ListMealPricesByForm(
@@ -43,7 +48,11 @@ func (s server) List(c fiber.Ctx) error {
 		},
 	)
 	if err != nil {
-		return api.Error(api.ErrorTypeFromSQL(err), err)
+		return fmt.Errorf(
+			"list meal prices of form %s: %w",
+			params.FormID,
+			err,
+		)
 	}
 
 	byItem := pricing.MealPrices(prices)
