@@ -1,0 +1,5 @@
+# Accepted scanner findings: one entry per advisory, a reason, and an expiry (never past 90 days).
+[[IgnoredVulns]]
+id = "GHSA-wp8c-jm64-5g84"
+effectiveUntil = "2027-03-25T00:00:00Z"
+reason = "parse5 7.3.0 is a dev-only dependency of eslint-plugin-solid; it parses no untrusted HTML at runtime or in tests. Remove when the plugin supports parse5 8."

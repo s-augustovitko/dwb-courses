@@ -13,10 +13,12 @@ Network=dwb.network
 PublishPort=127.0.0.1:8080:8080
 # 1001 maps to the socket's host owner
 UserNS=keep-id:uid=1001,gid=1001
+User=1001
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
 PodmanArgs={{ podman_args.dozzle }}
+Environment=GOMEMLIMIT={{ gomemlimit.dozzle }}
 # JSON form: the image has no shell
 HealthCmd=["/dozzle", "healthcheck"]
 HealthInterval=10s

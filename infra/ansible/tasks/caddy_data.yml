@@ -6,3 +6,4 @@
     ! grep -q '^Volume=caddy_data:.*:U$' {{ units }}/caddy.container || exit 0
     podman volume exists caddy_data || exit 0
     podman unshare chown -R 0:0 "$(podman volume inspect --format '{{ '{{' }}.Mountpoint{{ '}}' }}' caddy_data)"
+  changed_when: false

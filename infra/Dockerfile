@@ -1,9 +1,9 @@
-FROM docker.io/library/golang:1.27.4-alpine AS builder
+FROM docker.io/library/golang:1.27.5-alpine AS builder
 
 # The content of VERSION, passed by `make image`
 ARG VERSION
 
-RUN apk add build-base=0.5-r4
+RUN apk add --no-cache build-base=0.5-r4
 
 WORKDIR /app
 
@@ -19,6 +19,9 @@ COPY infra/migrations/ ./infra/migrations/
 RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION:?}" -o main ./cmd/...
 
 FROM docker.io/library/alpine:3.25.1
+
+# Security patches on top of the pinned base (trivy scans the image in make images).
+RUN apk upgrade --no-cache
 
 WORKDIR /server
 

@@ -3,6 +3,16 @@
 	# Config comes from this file, the autosave copy is never read
 	persist_config off
 
+	# A registration token is a bearer secret: keep it out of error logs.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(/(?:registrations|public/registration)/)[A-Za-z0-9_-]{43}" "${1}[redacted]"
+			}
+		}
+	}
+
 	# Cloudflare ranges from https://www.cloudflare.com/ips/
 	# {client_ip} is CF-Connecting-IP only when the request comes from them
 	servers {

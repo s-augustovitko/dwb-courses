@@ -1,8 +1,8 @@
-FROM docker.io/library/golang:1.27.4-alpine
+FROM docker.io/library/golang:1.27.5-alpine
 
-RUN apk add build-base=0.5-r4 && adduser -D -u 1000 app && install -d -o app -g app /app
+RUN apk add --no-cache build-base=0.5-r4 && adduser -D -u 1000 app && install -d -o app -g app /app
 
-USER app
+USER 1000:1000
 
 RUN go install github.com/air-verse/air@v1.67.7
 

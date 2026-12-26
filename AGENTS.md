@@ -241,7 +241,8 @@ docs page for Markdown).
 ### Go tests
 
 - Tests sit next to the code, in the external `<pkg>_test` package. To test an unexported function,
-  expose it in that package's `export_test.go` (`var NewToken = newToken`).
+  expose it in that package's `export_test.go` (`var NewToken = newToken`). The `cmd` package's
+  tests live in `package main`, which cannot be imported.
 - Every test and subtest calls `t.Parallel()`, except steps that depend on each other (pay, then
   refund): they run in order inside one test. Name tests by behavior
   (`TestCreateRejectsExpiredDiscount`) and table cases by what they check (`"email too long"`).
@@ -283,6 +284,14 @@ docs page for Markdown).
   that silencer before it was added; on that line only, with a reason:
   `//nolint:lll // struct tags cannot be wrapped`, `// biome-ignore lint/...: reason` or
   `// oxlint-disable-next-line solid/<rule> -- reason`.
+- `make lint` also runs the security and infrastructure checks: gitleaks over the working tree
+  (`.gitleaks-dir.toml`) and history (`.gitleaks.toml`), govulncheck, osv-scanner over `go.mod` and
+  `web/bun.lock`, actionlint, shellcheck on the scripts, hadolint on the Dockerfiles, ansible-lint
+  plus a syntax check on every playbook, and the resource checker with its fixtures. Fix a
+  finding; an allowlist entry needs a reason and the developer's approval (`.github/trivyignore`,
+  `osv-scanner.toml`, `.gitleaks.toml`, `.gitleaks-dir.toml`). `make images` (and every `make
+  deploy`, which builds the images) fails on a HIGH or CRITICAL Trivy finding not accepted in
+  `.github/trivyignore`.
 
 ## Infrastructure
 
@@ -291,13 +300,17 @@ docs page for Markdown).
 - Images are built on the developer's machine and deployed with Ansible to Podman Quadlets. Only
   Caddy is reachable from outside; other containers publish at most on `127.0.0.1`. Containers
   run as non-root.
-- Every long-running container gets its memory ceiling (`--memory`) and CPU weight
-  (`--cpu-shares`, never a hard CPU limit) from `podman_args` in
-  `infra/ansible/host_vars/<env>.yml`; `make lint` checks it. A `Type=oneshot` unit sets a fixed
-  `--memory` in the unit itself.
+- Every long-running container gets its memory ceiling (`--memory`), an equal `--memory-swap` and
+  a CPU weight (`--cpu-shares`, never a hard CPU limit) from `podman_args` in
+  `infra/ansible/host_vars/<env>.yml`; a long-running Go container also gets `GOMEMLIMIT` at 70-80%
+  of its ceiling (`gomemlimit` in the same file). A `Type=oneshot` unit sets `--memory` and an
+  equal `--memory-swap` in the unit itself. Every `podman run` job in a playbook or `group_vars`
+  carries both. `infra/scripts/check-resources.sh`, with `check-resources.test.sh`, checks it in
+  `make lint`.
 - Pin an exact version of every dependency and tool, wherever it is declared (no ranges, no
   `latest`; e.g. `caddy:2.11.9-alpine`). The server's apt packages are the exception: they stay
-  unpinned so automatic security updates reach them.
+  unpinned so automatic security updates reach them. The images also run `apk upgrade --no-cache`
+  on their pinned base for Alpine security patches; `make images` scans the result.
 - The project's version is written once, in `VERSION`: images, logs and deploys read it. Bump it to
   release; never hard-code it elsewhere (`make lint` checks it).
 

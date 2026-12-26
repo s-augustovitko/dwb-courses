@@ -1,11 +1,18 @@
 .PHONY: all
 all: tools deps lint migrate_up run
 
-DOCKER=podman
+DOCKER ?= podman
 
 COMPOSE=$(CURDIR)/local/compose.yaml
 DB_FILE_PATH=$(CURDIR)/local/db_data
 DB_FILE=${DB_FILE_PATH}/main.db
+
+# Tag of the images make images makes; CI_TAG lets two runs share a machine without clobbering.
+CI_TAG ?= ci
+TRIVY_FLAGS := --severity HIGH,CRITICAL --exit-code 1 --ignorefile .github/trivyignore
+SHELL_SCRIPTS := infra/scripts/check-deploy-env.sh infra/scripts/check-resources.sh infra/scripts/check-resources.test.sh infra/scripts/check-version.sh
+DOCKERFILES := infra/Dockerfile infra/Dockerfile.web local/Dockerfile.server local/Dockerfile.web
+PLAYBOOKS := $(filter-out infra/ansible/inventory.yml,$(wildcard infra/ansible/*.yml))
 
 include deploy.mk
 
@@ -31,7 +38,7 @@ fix: ## Regenerates the sqlc code and formats the Go and web code
 	@cd web && bun run fix
 
 .PHONY: check
-check: lint build test ## Runs exactly what CI runs: lint, build and tests
+check: lint build test images ## Runs exactly what CI runs: lint, build, tests and image scans
 
 .PHONY: lint
 lint: ## Runs the linters and checks without changing files
@@ -41,12 +48,37 @@ lint: ## Runs the linters and checks without changing files
 	@golangci-lint fmt --diff
 	@cd web && bun run lint
 	@infra/scripts/check-version.sh
+	@infra/scripts/check-resources.test.sh
 	@infra/scripts/check-resources.sh
+
+	@actionlint
+	@gitleaks git --config .gitleaks.toml --redact --no-banner
+	@gitleaks dir --config .gitleaks-dir.toml --redact --no-banner
+	@govulncheck ./...
+	@osv-scanner scan source --config=osv-scanner.toml --lockfile=go.mod --lockfile=web/bun.lock
+
+	@shellcheck $(SHELL_SCRIPTS)
+	@hadolint $(DOCKERFILES)
+
+	@ansible-lint infra/ansible
+	@for playbook in $(PLAYBOOKS); do ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook --syntax-check "$$playbook"; done
 
 .PHONY: build
 build: ## Builds the API and the web app
 	@CGO_ENABLED=1 go build ./...
 	@cd web && bun run build
+
+.PHONY: images
+images: ## Builds and scans the images
+	@cd web && bun run build
+	@${DOCKER} build --build-arg VERSION=$(shell cat VERSION) -f infra/Dockerfile -t localhost/dwb-courses-api:$(CI_TAG) .
+	@${DOCKER} build -f infra/Dockerfile.web -t localhost/dwb-courses-web:$(CI_TAG) .
+	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) localhost/dwb-courses-api:$(CI_TAG)
+	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) localhost/dwb-courses-web:$(CI_TAG)
+
+.PHONY: clean-images
+clean-images:
+	-@${DOCKER} rmi localhost/dwb-courses-api:$(CI_TAG) localhost/dwb-courses-web:$(CI_TAG) >/dev/null 2>&1
 
 .PHONY: test
 test: ## Runs the Go tests with the race detector and the web tests

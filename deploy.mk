@@ -19,6 +19,8 @@ image: deps lint ## Builds the api and web images for the server
 	@cd web && bun run build
 	@${DOCKER} build --pull=newer --platform linux/$(DEPLOY_ARCH) --build-arg VERSION=$(VERSION) --label org.opencontainers.image.version=$(VERSION) -f infra/Dockerfile -t localhost/dwb-courses-api:$(TAG) .
 	@${DOCKER} build --pull=newer --platform linux/$(DEPLOY_ARCH) --label org.opencontainers.image.version=$(VERSION) -f infra/Dockerfile.web -t localhost/dwb-courses-web:$(TAG) .
+	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) localhost/dwb-courses-api:$(TAG)
+	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) localhost/dwb-courses-web:$(TAG)
 	@${DOCKER} save localhost/dwb-courses-api:$(TAG) | gzip -n > $(IMAGES)/api.tar.gz
 	@${DOCKER} save localhost/dwb-courses-web:$(TAG) | gzip -n > $(IMAGES)/web.tar.gz
 

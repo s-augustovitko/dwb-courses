@@ -9,8 +9,7 @@ import (
 var errNotJSON = errors.New("request body is not application/json")
 
 // RequireJSON rejects writes not sent as application/json, except to
-// exemptPath. Browsers can't send that type cross-site without a preflight,
-// which stops CSRF.
+// exemptPath: browsers cannot send that type cross-site without a preflight.
 func RequireJSON(exemptPath string) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		switch c.Method() {
