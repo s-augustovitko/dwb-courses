@@ -11,7 +11,11 @@ const NEEDS_3DS: PayResponse = {
   status: "REQUIRES_AUTHENTICATION",
   message: "",
 };
-const PAYMENT = { tokenId: "tkn", deviceId: "device" };
+const PAYMENT = {
+  tokenId: "tkn",
+  deviceId: "device",
+  expectedAmountCents: CHECKOUT.amountCents,
+};
 
 const provider = (changes: Partial<PaymentProvider> = {}): PaymentProvider => ({
   prepare: () => Promise.resolve("device"),

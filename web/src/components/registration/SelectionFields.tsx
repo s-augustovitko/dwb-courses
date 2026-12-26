@@ -28,13 +28,6 @@ type Props = {
 export const SelectionFields: Component<Props> = (props) => {
   const currencyCode = () =>
     getInput(props.of, { path: ["currencyCode"] }) ?? "";
-  const mealIds = () => getInput(props.of, { path: ["mealIds"] }) ?? [];
-
-  const mealsChosen = () =>
-    props.form.disableMealSelection
-      ? props.form.meals.length > 0
-      : mealIds().length > 0;
-
   const estimate = createMemo(() => {
     const input = getInput(props.of);
     return estimateOrder(props.form, {
@@ -47,6 +40,7 @@ export const SelectionFields: Component<Props> = (props) => {
   });
 
   const order = () => estimate().order;
+  const mealsChosen = () => order().meals.length > 0;
 
   // The days picked in the "Por días" mode, per list.
   const [days, setDays] = createStore<Record<ListName, string[]>>({

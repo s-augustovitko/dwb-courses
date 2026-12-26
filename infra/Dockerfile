@@ -20,7 +20,8 @@ RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION:?}" -o main
 
 FROM docker.io/library/alpine:3.25.1
 
-# Security patches on top of the pinned base (trivy scans the image in make images).
+# Security patches on top of the pinned base. The build date makes the cache expire daily.
+ARG BUILD_DATE
 RUN apk upgrade --no-cache
 
 WORKDIR /server

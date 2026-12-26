@@ -349,6 +349,23 @@ describe("selectionSchema", () => {
       want: {},
     },
     {
+      name: "included meals without a dietary preference",
+      form: { ...TEST_FORM, disableMealSelection: true },
+      input: { mealMode: "", mealIds: [], dietaryPreference: "" as const },
+      want: { dietaryPreference: "Selecciona la preferencia de comida" },
+    },
+    {
+      name: "included meals without a price, so no dietary preference",
+      form: { ...TEST_FORM, disableMealSelection: true },
+      input: {
+        currencyCode: "USD",
+        mealMode: "",
+        mealIds: [],
+        dietaryPreference: "" as const,
+      },
+      want: {},
+    },
+    {
       name: "no currency",
       form: TEST_FORM,
       input: { currencyCode: "" },
@@ -403,10 +420,10 @@ describe("selectionSchema", () => {
       want: { dietaryPreference: "Selecciona la preferencia de comida" },
     },
     {
-      name: "no meal on a form with only meals to pick",
-      form: { ...TEST_FORM, disableSessionSelection: true, sessions: [] },
-      input: { sessionIds: [] },
-      want: { mealIds: "Selecciona al menos una comida" },
+      name: "no meal on a form that picks every session",
+      form: { ...TEST_FORM, disableSessionSelection: true },
+      input: { sessionIds: [], mealIds: [] },
+      want: {},
     },
     {
       name: "a donation at the maximum",

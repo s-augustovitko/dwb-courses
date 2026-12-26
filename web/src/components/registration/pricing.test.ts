@@ -189,6 +189,43 @@ describe("estimateOrder", () => {
     expect(order.sessions.map((line) => line.itemId)).toEqual(want);
   });
 
+  // s2 and m1 have no price in dollars.
+  it.each([
+    {
+      name: "included items without a price are left out, the discount stays",
+      form: {
+        ...TEST_FORM,
+        disableSessionSelection: true,
+        disableMealSelection: true,
+      },
+      want: { items: ["s1"], discounts: [500] },
+    },
+    {
+      name: "a session to pick without a price still misses the discount",
+      form: TEST_FORM,
+      want: { items: ["s1"], discounts: [] },
+    },
+  ])("orders in dollars: $name", ({ form, want }) => {
+    const offer = {
+      ...allSessions(0),
+      prices: [{ currencyCode: "USD", amountCents: 500 }],
+    };
+    const { order } = estimateOrder(
+      { ...form, discounts: [offer] },
+      {
+        currencyCode: "USD",
+        sessionIds: ["s1"],
+        mealIds: [],
+        donationText: "",
+      },
+    );
+
+    expect({
+      items: [...order.sessions, ...order.meals].map((line) => line.itemId),
+      discounts: order.discounts.map((line) => line.amountCents),
+    }).toEqual(want);
+  });
+
   it.each([
     { name: "a staff price", override: "80", want: 8000 },
     { name: "an empty override", override: "", want: SESSION_PEN },

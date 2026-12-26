@@ -78,7 +78,7 @@ services:
       - label=disable
     oom_score_adj: 200
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy_data:/data

@@ -139,6 +139,145 @@ func TestAdminEditItemsKeepsADeactivatedItemOnTheOrder(t *testing.T) {
 	}
 }
 
+// staffEditItems saves the order's items and returns the answer.
+func staffEditItems(
+	t *testing.T, app *apitest.App, cookie *http.Cookie,
+	orderID uuid.UUID, body staffItemsBody,
+) apitest.Response {
+	t.Helper()
+
+	return app.Do(t, apitest.Request{
+		Method: http.MethodPut,
+		Path:   staffOrderPath(orderID, "/items"),
+		Body:   body,
+		Cookie: cookie,
+	})
+}
+
+func TestAdminEditItemsKeepsTheDiscountWhenASessionIsAddedLater(t *testing.T) {
+	t.Parallel()
+
+	app, cookie, form := staffAdmin(t)
+	db := app.Server.DB()
+	orderID := seedStaffOrder(t, db, form, staffPendingOrder())
+	both := []uuid.UUID{form.Session, form.Session2}
+
+	addNewSession := func() {
+		id := uuid.New()
+		staffExec(t, db, "INSERT INTO sessions (id, form_id, name, "+
+			"session_date) VALUES (?, ?, 'Nueva', unixepoch())",
+			id[:], form.ID[:])
+	}
+
+	// The edits build on each other, so they run in order.
+	steps := []struct {
+		name          string
+		before        func()
+		body          staffItemsBody
+		wantDiscounts int
+		wantTotal     int64
+	}{
+		{
+			"every session selected", func() {},
+			staffItems(both, nil, "", nil),
+			1, staffSessionPEN + staffSession2PEN - staffOtherPEN,
+		},
+		{
+			"a session added to the form later", addNewSession,
+			staffItems(both, []uuid.UUID{form.Meal}, vegetarian, nil),
+			1, staffSessionPEN + staffSession2PEN + staffMealPEN -
+				staffOtherPEN,
+		},
+		{
+			"a session taken out", func() {},
+			staffItems(both[:1], nil, "", nil),
+			0, staffSessionPEN,
+		},
+	}
+	for _, step := range steps {
+		step.before()
+
+		view := staffDecode(
+			t, staffEditItems(t, app, cookie, orderID, step.body),
+		)
+		if len(view.Discounts) != step.wantDiscounts ||
+			view.TotalCents != step.wantTotal {
+			t.Fatalf("%s = %d discounts, total %d; want %d, %d",
+				step.name, len(view.Discounts), view.TotalCents,
+				step.wantDiscounts, step.wantTotal)
+		}
+	}
+}
+
+func TestAdminEditItemsNeedsASessionOnlyWhenTheFormOffersAChoice(t *testing.T) {
+	t.Parallel()
+
+	const badRequest = string(api.ErrorTypeBadRequest)
+
+	tests := []struct {
+		name           string
+		hidesSelection bool
+		mealsOnly      bool
+		keepsMeal      bool
+		wantStatus     int
+		wantMessage    string
+	}{
+		{
+			"the last session of a form with selection", false, false, true,
+			http.StatusBadRequest, badRequest,
+		},
+		{
+			"the last session of a form without selection", true, false, true,
+			http.StatusOK, successMessage,
+		},
+		{
+			"the last item of a form without selection", true, false, false,
+			http.StatusBadRequest, badRequest,
+		},
+		{
+			"a meals-only order of a form with selection", false, true, true,
+			http.StatusOK, successMessage,
+		},
+		{
+			"a meals-only order of a form without selection", true, true, true,
+			http.StatusOK, successMessage,
+		},
+		{
+			"the last meal of a meals-only order", true, true, false,
+			http.StatusBadRequest, badRequest,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, cookie, form := staffAdmin(t)
+			db := app.Server.DB()
+			orderID := seedStaffOrder(t, db, form, staffPendingOrder())
+			staffExec(t, db, "UPDATE forms SET disable_session_selection = ?",
+				tt.hidesSelection)
+
+			if tt.mealsOnly {
+				staffExec(t, db, "DELETE FROM submission_sessions")
+				staffExec(t, db, "DELETE FROM order_session_items")
+			}
+
+			var meals []uuid.UUID
+			if tt.keepsMeal {
+				meals = []uuid.UUID{form.Meal}
+			}
+
+			res := staffEditItems(t, app, cookie, orderID,
+				staffItems(nil, meals, vegetarian, nil))
+			if res.Status != tt.wantStatus || res.Message != tt.wantMessage {
+				t.Errorf("leave no session on %s = %d %s, want %d %s",
+					tt.name, res.Status, res.Message,
+					tt.wantStatus, tt.wantMessage)
+			}
+		})
+	}
+}
+
 func TestAdminEditItemsAnswersNotFoundForAnItemWithoutAPrice(t *testing.T) {
 	t.Parallel()
 

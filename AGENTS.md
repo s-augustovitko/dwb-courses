@@ -290,8 +290,8 @@ docs page for Markdown).
   plus a syntax check on every playbook, and the resource checker with its fixtures. Fix a
   finding; an allowlist entry needs a reason and the developer's approval (`.github/trivyignore`,
   `osv-scanner.toml`, `.gitleaks.toml`, `.gitleaks-dir.toml`). `make images` (and every `make
-  deploy`, which builds the images) fails on a HIGH or CRITICAL Trivy finding not accepted in
-  `.github/trivyignore`.
+  deploy`, which builds the images) fails on a HIGH or CRITICAL Trivy finding; `.github/trivyignore`
+  accepts findings for the web image only.
 
 ## Infrastructure
 
@@ -310,7 +310,8 @@ docs page for Markdown).
 - Pin an exact version of every dependency and tool, wherever it is declared (no ranges, no
   `latest`; e.g. `caddy:2.11.9-alpine`). The server's apt packages are the exception: they stay
   unpinned so automatic security updates reach them. The images also run `apk upgrade --no-cache`
-  on their pinned base for Alpine security patches; `make images` scans the result.
+  on their pinned base for Alpine security patches, in a layer the `BUILD_DATE` build argument
+  refreshes daily; `make images` scans the result.
 - The project's version is written once, in `VERSION`: images, logs and deploys read it. Bump it to
   release; never hard-code it elsewhere (`make lint` checks it).
 

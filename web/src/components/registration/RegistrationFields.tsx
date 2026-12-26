@@ -11,6 +11,7 @@ import {
 } from "@formisch/solid/v2";
 import { type Component, createMemo, createSignal, For, Show } from "solid-js";
 import { Accordion, BusyButton, MoneyInput, Switch } from "~/components/global";
+import { focusMain } from "~/components/layout";
 import type {
   Audience,
   PublicCountry,
@@ -87,11 +88,11 @@ export const RegistrationFields: Component<Props> = (props) => {
   const [review, setReview] = createSignal<Review | null>(null);
 
   const selectedItems = () =>
-    chosenItems(
-      props.form,
-      getInput(selectionForm(), { path: ["sessionIds"] }) ?? [],
-      getInput(selectionForm(), { path: ["mealIds"] }) ?? [],
-    );
+    chosenItems(props.form, {
+      currencyCode: getInput(selectionForm(), { path: ["currencyCode"] }) ?? "",
+      sessionIds: getInput(selectionForm(), { path: ["sessionIds"] }) ?? [],
+      mealIds: getInput(selectionForm(), { path: ["mealIds"] }) ?? [],
+    });
 
   const itemLabel = (item: PublicOption) =>
     toSwitchOption(
@@ -119,12 +120,14 @@ export const RegistrationFields: Component<Props> = (props) => {
 
     setReview({ person, selection });
     props.onReviewChange?.(true);
+    focusMain();
     window.scrollTo({ top: 0 });
   }
 
   function handleEdit() {
     setReview(null);
     props.onReviewChange?.(false);
+    focusMain();
     window.scrollTo({ top: 0 });
   }
 
@@ -135,11 +138,9 @@ export const RegistrationFields: Component<Props> = (props) => {
       person,
       selection,
     );
-    const selectedIds = chosenItems(
-      props.form,
-      selection.sessionIds,
-      selection.mealIds,
-    ).map((item) => item.id);
+    const selectedIds = chosenItems(props.form, selection).map(
+      (item) => item.id,
+    );
     await props.onSubmit(
       props.showOverrides
         ? {

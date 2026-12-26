@@ -21,6 +21,8 @@ describe("parseMoneyToCents", () => {
     { name: "maximum", input: "1000000", want: 100_000_000 },
     { name: "over the maximum", input: "1000000.01", want: null },
     { name: "three decimals", input: "1.234", want: null },
+    { name: "thousands separator", input: "1.500.00", want: null },
+    { name: "eight digits", input: "10000000", want: null },
     { name: "letters", input: "abc", want: null },
     { name: "empty", input: "", want: null },
     { name: "negative", input: "-1", want: null },
@@ -34,9 +36,9 @@ describe("sanitizeMoneyText", () => {
     { name: "keeps digits", input: "123", want: "123" },
     { name: "drops letters", input: "1a2b", want: "12" },
     { name: "comma becomes dot", input: "1,5", want: "1.5" },
-    { name: "max two decimals", input: "1.2345", want: "1.23" },
-    { name: "max seven digits", input: "123456789", want: "1234567" },
-    { name: "joins extra dots", input: "1.2.3", want: "1.23" },
+    { name: "keeps extra decimals", input: "1.2345", want: "1.2345" },
+    { name: "keeps extra digits", input: "123456789", want: "123456789" },
+    { name: "every comma", input: "S/ 1,500.00", want: "1.500.00" },
   ])("$name", ({ input, want }) => {
     expect(sanitizeMoneyText(input)).toBe(want);
   });

@@ -28,9 +28,8 @@ func newApp(srv server) *fiber.App {
 	return app
 }
 
-// newFiberConfig is Fiber's configuration. Caddy reaches the api over
-// loopback in production and over the private Compose network locally, so
-// both are trusted proxies; the api publishes nowhere else.
+// newFiberConfig trusts Caddy as the proxy: it reaches the api over loopback
+// in production and over the private Compose network locally.
 func newFiberConfig(cfg *config.Config) fiber.Config {
 	//exhaustruct:ignore // large external struct; Fiber defaults wanted
 	return fiber.Config{

@@ -13,16 +13,28 @@ INSERT INTO discounts (
 RETURNING *;
 
 -- name: ListEligibleDiscountsForSubmission :many
--- Automatic discounts for a submission that selected every active session; a price row in its currency
+-- Automatic discounts for a submission that selected every active session (one the form includes by itself
+-- doesn't count without a price in the currency, as it was left out); a price row in its currency
 -- means the discount is offered (MEALS_INCLUDED is worth the selected meals). EARLY_BIRD is checked against the current time.
 WITH QueryContext AS (
     SELECT
         (
             SELECT COUNT(*)
             FROM sessions s
+            JOIN forms f ON f.id = s.form_id
             WHERE
                 s.form_id = @form_id
                 AND s.is_active = TRUE
+                AND (
+                    f.disable_session_selection = FALSE
+                    OR EXISTS (
+                        SELECT 1
+                        FROM session_prices sp
+                        WHERE
+                            sp.session_id = s.id
+                            AND sp.currency_code = @currency_code
+                    )
+                )
                 AND s.id NOT IN (
                     SELECT ss.session_id
                     FROM submission_sessions ss

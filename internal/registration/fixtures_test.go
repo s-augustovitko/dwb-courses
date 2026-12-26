@@ -40,6 +40,10 @@ const (
 	foreigner    = "FOREIGNER"
 	vegetarian   = "VEGETARIAN"
 
+	// The kinds of item seedItem stores.
+	sessionItem = "session"
+	mealItem    = "meal"
+
 	updateSessionPrices = "UPDATE session_prices SET amount_cents = ?"
 )
 
@@ -225,6 +229,7 @@ func (a testApp) exec(t *testing.T, query string, args ...any) {
 type formOptions struct {
 	disabled        bool
 	allSessions     bool
+	allMeals        bool
 	disableDonation bool
 	showTravel      bool
 	showEmergency   bool
@@ -237,6 +242,7 @@ type formFlag int
 const (
 	flagDisabled formFlag = iota
 	flagAllSessions
+	flagAllMeals
 	flagNoDonation
 	flagTravel
 	flagEmergency
@@ -246,6 +252,7 @@ func formWith(sessions, meals int, flags ...formFlag) formOptions {
 	return formOptions{
 		disabled:        slices.Contains(flags, flagDisabled),
 		allSessions:     slices.Contains(flags, flagAllSessions),
+		allMeals:        slices.Contains(flags, flagAllMeals),
 		disableDonation: slices.Contains(flags, flagNoDonation),
 		showTravel:      slices.Contains(flags, flagTravel),
 		showEmergency:   slices.Contains(flags, flagEmergency),
@@ -268,21 +275,25 @@ func (a testApp) seedForm(t *testing.T, opts formOptions) testForm {
 	form := testForm{id: uuid.New(), sessions: nil, meals: nil}
 	a.exec(t,
 		"INSERT INTO forms (id, title, is_enabled, disable_session_selection, "+
-			"disable_donation, show_arrival_and_departure, "+
-			"show_emergency_contact) VALUES (?, 'Curso', ?, ?, ?, ?, ?)",
-		form.id[:], !opts.disabled, opts.allSessions, opts.disableDonation,
-		opts.showTravel, opts.showEmergency)
+			"disable_meal_selection, disable_donation, "+
+			"show_arrival_and_departure, show_emergency_contact) "+
+			"VALUES (?, 'Curso', ?, ?, ?, ?, ?, ?)",
+		form.id[:], !opts.disabled, opts.allSessions, opts.allMeals,
+		opts.disableDonation, opts.showTravel, opts.showEmergency)
 	a.exec(t,
 		"INSERT INTO form_currencies (form_id, currency_code) "+
 			"VALUES (?, 'PEN'), (?, 'USD')",
 		form.id[:], form.id[:])
 
 	for range opts.sessions {
-		form.sessions = append(form.sessions, a.seedItem(t, form.id, "session"))
+		form.sessions = append(
+			form.sessions,
+			a.seedItem(t, form.id, sessionItem),
+		)
 	}
 
 	for range opts.meals {
-		form.meals = append(form.meals, a.seedItem(t, form.id, "meal"))
+		form.meals = append(form.meals, a.seedItem(t, form.id, mealItem))
 	}
 
 	return form
@@ -298,7 +309,7 @@ func (a testApp) seedItem(
 	id := uuid.New()
 	penCents, usdCents := sessionPEN, sessionUSD
 
-	if kind == "meal" {
+	if kind == mealItem {
 		penCents, usdCents = mealPEN, mealUSD
 	}
 

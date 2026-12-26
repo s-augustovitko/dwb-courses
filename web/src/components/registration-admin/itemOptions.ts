@@ -13,7 +13,7 @@ import {
 import type { CartLine, PublicOption } from "~/models";
 import { formatCents, itemIdsField } from "~/utils";
 
-// Mirrors editItems in internal/registration/adminitems.go.
+// Mirrors requireEditedItems in internal/registration/adminitems.go.
 export const itemsSchema = (sessionsRequired: boolean, addableIds: string[]) =>
   v.lazy((input) => {
     const sessionIds = inputField<string[]>(input, "sessionIds", []);

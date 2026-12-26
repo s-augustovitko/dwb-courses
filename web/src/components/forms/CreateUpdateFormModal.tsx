@@ -1,5 +1,5 @@
 import { createForm, Field, Form } from "@formisch/solid/v2";
-import { type Component, createMemo, Show } from "solid-js";
+import { type Component, createMemo, Show, snapshot } from "solid-js";
 import * as v from "valibot";
 import {
   Input,
@@ -84,11 +84,14 @@ export const CreateUpdateFormModal: Component<Props> = (props) => (
 );
 
 const FormDetailsForm: Component<Props> = (props) => {
-  // Every opening starts from the form being edited, or from the defaults.
+  // The form as it is when the modal opens: a reload meanwhile keeps the text typed.
+  const saved = createMemo(() => props.form && snapshot(props.form), {
+    equals: (a, b) => a?.id === b?.id,
+  });
   const form = createMemo(() =>
     createForm({
-      schema: formSchema(props.form ? 0 : 1),
-      initialInput: initialInput(props.form),
+      schema: formSchema(saved() ? 0 : 1),
+      initialInput: initialInput(saved()),
       validate: "change",
     }),
   );

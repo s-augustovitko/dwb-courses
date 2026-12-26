@@ -127,10 +127,15 @@ const FormRegistration: Component<FormRegistrationProps> = (props) => {
   const audience = () =>
     picked() ?? (audiences().length === 1 ? audiences()[0] : null);
 
+  const unavailableText = () =>
+    props.form.sessions.length === 0
+      ? "Este formulario aún no tiene sesiones disponibles."
+      : "Este formulario no tiene monedas disponibles.";
+
   return (
     <Show
-      when={audiences().length > 0}
-      fallback={<p>Este formulario no tiene monedas configuradas.</p>}
+      when={audiences().length > 0 && props.form.sessions.length > 0}
+      fallback={<p>{unavailableText()}</p>}
     >
       <Show
         when={audience()}

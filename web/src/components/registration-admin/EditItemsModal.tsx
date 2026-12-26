@@ -87,8 +87,9 @@ const ItemsForm: Component<ActionProps & { staffForm: FormFields }> = (
       (option) => !originalIds().has(option.id),
     ),
   );
-  // Mirrors the server: a form with session selection needs at least one session.
-  const sessionsRequired = () => !props.staffForm.disableSessionSelection;
+  // Mirrors requireEditedItems: a registration that has no sessions may stay without them.
+  const sessionsRequired = () =>
+    !props.staffForm.disableSessionSelection && reg().sessions.length > 0;
 
   const form = createMemo(() => {
     const addableIds = addableOptions().map((option) => option.id);

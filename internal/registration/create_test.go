@@ -89,6 +89,21 @@ func TestCreateStartsADraft(t *testing.T) {
 			sessionPEN, 1, 0, "",
 		},
 		{
+			"every session and meal when the form hides both",
+			formWith(2, 2, flagAllSessions, flagAllMeals),
+			func(body *createBody, _ testForm) {
+				body.SessionIDs = nil
+				body.DietaryPreference = vegetarian
+			},
+			2*sessionPEN + 2*mealPEN, 2, 2, vegetarian,
+		},
+		{
+			"every session when the form hides both and has no meals",
+			formWith(1, 0, flagAllSessions, flagAllMeals),
+			func(body *createBody, _ testForm) { body.SessionIDs = nil },
+			sessionPEN, 1, 0, "",
+		},
+		{
 			"the shortest emergency phone",
 			formWith(1, 0, flagEmergency),
 			func(body *createBody, _ testForm) {
@@ -187,6 +202,28 @@ func TestCreateRejects(t *testing.T) {
 			formWith(1, 0),
 			func(_ *testing.T, _ testApp, body *createBody, _ testForm) {
 				body.SessionIDs = nil
+			},
+			http.StatusBadRequest, api.ErrorTypeBadRequest,
+			sendBody,
+		},
+		{
+			"only meals on a form that includes every session but has none",
+			formWith(0, 1, flagAllSessions),
+			func(_ *testing.T, _ testApp, body *createBody, form testForm) {
+				body.MealIDs = form.meals
+				body.DietaryPreference = vegetarian
+			},
+			http.StatusBadRequest, api.ErrorTypeBadRequest,
+			sendBody,
+		},
+		{
+			"an included session, but none has a price in the currency",
+			formWith(1, 1, flagAllSessions, flagAllMeals),
+			func(t *testing.T, app testApp, body *createBody, _ testForm) {
+				t.Helper()
+				app.exec(t, "DELETE FROM session_prices")
+
+				body.DietaryPreference = vegetarian
 			},
 			http.StatusBadRequest, api.ErrorTypeBadRequest,
 			sendBody,

@@ -69,10 +69,6 @@ func (s server) applySelection(
 	}
 
 	sessions := sessionKind(q, form, sub, order)
-	if !sessions.selectAll && len(sel.SessionIDs) == 0 {
-		return errNoSession
-	}
-
 	if err := linkSelection(ctx, sessions, sel.SessionIDs); err != nil {
 		return err
 	}
@@ -86,7 +82,7 @@ func (s server) applySelection(
 		return err
 	}
 
-	if err := requireSelection(ctx, q, form, sub.ID); err != nil {
+	if err := requireSession(ctx, q, sub.ID); err != nil {
 		return err
 	}
 
@@ -113,7 +109,8 @@ func clearSelection(
 }
 
 // linkSelection links the requested active items of the form to the
-// submission, or every active item when the registrant can't choose.
+// submission, or every active item with a price when the registrant can't
+// choose.
 func linkSelection(
 	ctx context.Context, kind itemKind, ids []uuid.UUID,
 ) error {
@@ -161,21 +158,35 @@ func submissionItemCounts(
 	return sessions, meals, nil
 }
 
-// requireSelection rejects an order without items, or without a session when
-// the form requires one.
-func requireSelection(
+// requireSession rejects a draft without sessions, also when the form links
+// them all but has none active with a price.
+func requireSession(
 	ctx context.Context,
 	q *database.Queries,
-	form database.Form,
+	submissionID []byte,
+) error {
+	sessions, _, err := submissionItemCounts(ctx, q, submissionID)
+	if err != nil {
+		return err
+	}
+
+	if sessions == 0 {
+		return errNoSession
+	}
+
+	return nil
+}
+
+// requireItems rejects an order without items; one with only meals is valid
+// because staff can take the sessions out.
+func requireItems(
+	ctx context.Context,
+	q *database.Queries,
 	submissionID []byte,
 ) error {
 	sessions, meals, err := submissionItemCounts(ctx, q, submissionID)
 	if err != nil {
 		return err
-	}
-
-	if !form.DisableSessionSelection && sessions == 0 {
-		return errNoSession
 	}
 
 	if sessions+meals == 0 {

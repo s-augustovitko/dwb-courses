@@ -1,4 +1,4 @@
-# Time-boxed accepted Trivy findings: one CVE per line with
+# Accepted Trivy findings of the web (Caddy) image only: one CVE per line with
 # `exp:YYYY-MM-DD` (max 90 days, 30 for CRITICAL), a reason, and an owner.
 
 # Caddy/golang.org/x/net/html: Caddy parses no HTML (no templates); awaiting a Caddy release with the fix. Owner: @s-augustovitko.

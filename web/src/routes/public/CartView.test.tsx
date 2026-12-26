@@ -488,7 +488,7 @@ describe("PublicCartView", () => {
     {
       name: "a removed part of the selection",
       error: "SELECTION_CHANGED",
-      want: "Parte de tu selección ya no está disponible y la quitamos de tu inscripción. Revisa el nuevo total y vuelve a intentarlo.",
+      want: "Tu selección cambió porque el formulario se actualizó. Revisa tus sesiones, comidas y el nuevo total, y vuelve a intentarlo.",
     },
     {
       name: "an unavailable selection",

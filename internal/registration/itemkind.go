@@ -31,7 +31,7 @@ func sessionKind(
 ) itemKind {
 	return itemKind{
 		selectAll: form.DisableSessionSelection,
-		linkAll:   linkAllSessions(q, form, sub),
+		linkAll:   linkAllSessions(q, form, sub, order),
 		link:      linkSession(q, sub),
 		lines:     sessionLines(q, order),
 		active:    activeSessions(q, form),
@@ -48,7 +48,7 @@ func mealKind(
 ) itemKind {
 	return itemKind{
 		selectAll: form.DisableMealSelection,
-		linkAll:   linkAllMeals(q, form, sub),
+		linkAll:   linkAllMeals(q, form, sub, order),
 		link:      linkMeal(q, sub),
 		lines:     mealLines(q, order),
 		active:    activeMeals(q, form),
@@ -58,26 +58,36 @@ func mealKind(
 }
 
 func linkAllSessions(
-	q *database.Queries, form database.Form, sub database.Submission,
+	q *database.Queries,
+	form database.Form,
+	sub database.Submission,
+	order orderRef,
 ) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		return q.LinkAllActiveSessionsToSubmission(
 			ctx,
 			database.LinkAllActiveSessionsToSubmissionParams{
-				SubmissionID: sub.ID, FormID: form.ID,
+				SubmissionID: sub.ID,
+				CurrencyCode: order.currency,
+				FormID:       form.ID,
 			},
 		)
 	}
 }
 
 func linkAllMeals(
-	q *database.Queries, form database.Form, sub database.Submission,
+	q *database.Queries,
+	form database.Form,
+	sub database.Submission,
+	order orderRef,
 ) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		return q.LinkAllActiveMealsToSubmission(
 			ctx,
 			database.LinkAllActiveMealsToSubmissionParams{
-				SubmissionID: sub.ID, FormID: form.ID,
+				SubmissionID: sub.ID,
+				CurrencyCode: order.currency,
+				FormID:       form.ID,
 			},
 		)
 	}

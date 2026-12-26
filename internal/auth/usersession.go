@@ -274,7 +274,6 @@ func revokeSession(c fiber.Ctx, srv api.Server) error {
 			Secure:   true,
 			HTTPOnly: true,
 		})
-	c.ClearCookie(name)
 
 	return nil
 }

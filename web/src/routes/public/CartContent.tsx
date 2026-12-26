@@ -99,11 +99,9 @@ export const CartContent: Component<{
 
   const dirty = () => {
     const edit = editForm();
-    return (
-      isDraft() &&
-      edit !== undefined &&
-      selectionDiffers(getInput(edit), props.cart)
-    );
+    const loaded = form();
+    if (!isDraft() || !edit || !loaded) return false;
+    return selectionDiffers(getInput(edit), props.cart, loaded);
   };
 
   const onlineAvailable = () =>

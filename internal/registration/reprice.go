@@ -72,8 +72,14 @@ func (s server) cleanDraft(
 		return err
 	}
 
+	// Read back: the form may have included items the draft didn't hold.
+	rebuilt, err := storedSelection(ctx, q, row)
+	if err != nil {
+		return err
+	}
+
 	switch {
-	case !sameSelection(stored, offered):
+	case !sameSelection(stored, rebuilt):
 		return ErrSelectionChanged
 	case cart.TotalCents != row.TotalAmountCents:
 		return ErrCartChanged

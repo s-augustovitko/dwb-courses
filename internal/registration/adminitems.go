@@ -75,18 +75,53 @@ func editItems(
 		return err
 	}
 
-	ref := orderRef{id: order.ID, currency: order.CurrencyCode}
-	sessions := sessionKind(q, form, sub, ref)
-	meals := mealKind(q, form, sub, ref)
+	reg := registrationRef{
+		form:  form,
+		sub:   sub,
+		order: orderRef{id: order.ID, currency: order.CurrencyCode},
+	}
 
-	sessionChanges, err := diffKind(ctx, sessions, body.SessionIDs)
+	keptSessions, err := replaceItems(ctx, q, reg, body)
 	if err != nil {
 		return err
 	}
 
+	if err := storeDietary(ctx, q, sub.ID, body.DietaryPreference); err != nil {
+		return err
+	}
+
+	if err := syncAutomaticDiscounts(ctx, q, reg, keptSessions); err != nil {
+		return err
+	}
+
+	_, err = refreshStatus(ctx, q, order.ID)
+
+	return err
+}
+
+// replaceItems adds and removes what changed and reports whether the order
+// kept every session the form still offers.
+func replaceItems(
+	ctx context.Context,
+	q *database.Queries,
+	reg registrationRef,
+	body itemsRequest,
+) (bool, error) {
+	sessions := sessionKind(q, reg.form, reg.sub, reg.order)
+	meals := mealKind(q, reg.form, reg.sub, reg.order)
+
+	sessionChanges, err := diffKind(ctx, sessions, body.SessionIDs)
+	if err != nil {
+		return false, err
+	}
+
 	mealChanges, err := diffKind(ctx, meals, body.MealIDs)
 	if err != nil {
-		return err
+		return false, err
+	}
+
+	if err := requireEditedItems(reg.form, body, sessionChanges); err != nil {
+		return false, err
 	}
 
 	prices, err := overridePrices(
@@ -95,33 +130,58 @@ func editItems(
 		mealChanges.add,
 	)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if err := applyChanges(ctx, sessions, sessionChanges, prices); err != nil {
-		return err
+		return false, err
 	}
 
 	if err := applyChanges(ctx, meals, mealChanges, prices); err != nil {
-		return err
+		return false, err
 	}
 
-	if err := requireSelection(ctx, q, form, sub.ID); err != nil {
-		return err
+	return keepsOffered(ctx, sessions, sessionChanges)
+}
+
+// requireEditedItems rejects an order without items, or taking out the last
+// session when the registrant picks them.
+func requireEditedItems(
+	form database.Form,
+	body itemsRequest,
+	sessions itemChanges,
+) error {
+	switch {
+	case len(body.SessionIDs) > 0:
+		return nil
+	case !form.DisableSessionSelection && len(sessions.remove) > 0:
+		return errNoSession
+	case len(body.MealIDs) == 0:
+		return errNoItems
+	default:
+		return nil
+	}
+}
+
+// keepsOffered reports whether the changes remove no item the form still
+// offers.
+func keepsOffered(
+	ctx context.Context,
+	kind itemKind,
+	changes itemChanges,
+) (bool, error) {
+	active, err := kind.active(ctx)
+	if err != nil {
+		return false, err
 	}
 
-	if err := storeDietary(ctx, q, sub.ID, body.DietaryPreference); err != nil {
-		return err
+	for id := range changes.remove {
+		if active[id] {
+			return false, nil
+		}
 	}
 
-	reg := registrationRef{form: form, sub: sub, order: ref}
-	if err := syncAutomaticDiscounts(ctx, q, reg); err != nil {
-		return err
-	}
-
-	_, err = refreshStatus(ctx, q, order.ID)
-
-	return err
+	return true, nil
 }
 
 // overridePrices indexes the overrides by item id; each must name an item this

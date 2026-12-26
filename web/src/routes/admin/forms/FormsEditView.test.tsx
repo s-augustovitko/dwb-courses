@@ -268,6 +268,36 @@ describe("AdminFormsEditView", () => {
     });
   });
 
+  it("keeps the text typed while an earlier change finishes", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    let loads = 0;
+    renderView({
+      "GET form/f1": () => {
+        loads += 1;
+        return Promise.resolve(structuredClone(FORM));
+      },
+      "PATCH form/f1/enabled": () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Deshabilitar" }),
+    );
+    await confirmDialog("Deshabilitar");
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const title = () =>
+      within(screen.getByRole("dialog")).getByLabelText(/Título/);
+    await userEvent.clear(title());
+    await userEvent.type(title(), "Texto nuevo");
+
+    finish(null);
+    await screen.findByText("Formulario deshabilitado");
+
+    await waitFor(() => expect(loads).toBe(2));
+    expect(title()).toHaveValue("Texto nuevo");
+  });
+
   it("adds a currency the form does not have yet", async () => {
     // The API keeps the added currency, so the reloaded form still shows it.
     let saved = FORM;
@@ -358,7 +388,7 @@ describe("AdminFormsEditView", () => {
       await screen.findByRole("button", { name: "Quitar Dólares" }),
     );
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "¿Seguro que deseas quitar Dólares? Se eliminarán los precios asociados en sesiones, comidas y descuentos.",
+      "¿Seguro que deseas quitar Dólares? Sus precios se conservan y volverán si la agregas de nuevo, salvo en las sesiones, comidas y descuentos que edites mientras tanto.",
     );
 
     await confirmDialog("Quitar");

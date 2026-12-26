@@ -3,6 +3,7 @@ import { type Component, Show } from "solid-js";
 import { DatePicker, Input, Select } from "~/components/global";
 import type { FormFields, PublicCountry } from "~/models";
 import { calendarDateToLocal } from "~/utils";
+import { dialCodeOptions } from "./dialCodes";
 import { EmergencyContactFields } from "./EmergencyContactFields";
 import { DigitsInput, UppercaseInput } from "./PersonInputs";
 import { type PersonSchema, travelDateRange } from "./validation";
@@ -34,11 +35,7 @@ export const PersonFields: Component<Props> = (props) => {
     })),
   ];
 
-  const countryOptions = () =>
-    props.countries.map((country) => ({
-      value: country.dialCode,
-      label: `${country.name} (${country.dialCode})`,
-    }));
+  const countryOptions = () => dialCodeOptions(props.countries);
 
   return (
     <>

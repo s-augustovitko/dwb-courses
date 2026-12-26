@@ -68,6 +68,13 @@ const PICK_SESSIONS: PublicForm = {
     { ...FORM.sessions[0], id: "s2", name: "Sesión de cierre" },
   ],
 };
+const NO_SESSIONS: PublicForm = {
+  ...FORM,
+  id: "f6",
+  title: "Sin sesiones",
+  sessions: [],
+};
+const FORMS = [FORM, LOCAL_ONLY, NO_CURRENCY, PICK_SESSIONS, NO_SESSIONS];
 const BROKEN = "f4";
 
 type Handler = (body?: Record<string, unknown>) => Promise<unknown>;
@@ -84,16 +91,15 @@ function renderView(
     if (handler) return handler(body);
     if (path === "public/form") {
       return Promise.resolve(
-        [FORM, LOCAL_ONLY, NO_CURRENCY, PICK_SESSIONS]
-          .map(({ id, title }) => ({ id, title }))
-          .concat({ id: BROKEN, title: "Roto" }),
+        FORMS.map(({ id, title }) => ({ id, title })).concat({
+          id: BROKEN,
+          title: "Roto",
+        }),
       );
     }
     if (path === `public/form/${BROKEN}`)
       return Promise.reject(new ApiError("UNEXPECTED"));
-    const form = [FORM, LOCAL_ONLY, NO_CURRENCY, PICK_SESSIONS].find(
-      (f) => path === `public/form/${f.id}`,
-    );
+    const form = FORMS.find((f) => path === `public/form/${f.id}`);
     if (form) return Promise.resolve(form);
     if (path === "public/country") {
       return Promise.resolve([{ name: "Perú", dialCode: "+51", code: "PE" }]);
@@ -174,7 +180,12 @@ describe("AdminNewRegistrationView", () => {
     {
       name: "no currency explains it",
       form: NO_CURRENCY.id,
-      want: "Este formulario no tiene monedas configuradas.",
+      want: "Este formulario no tiene monedas disponibles.",
+    },
+    {
+      name: "no session explains it",
+      form: NO_SESSIONS.id,
+      want: "Este formulario aún no tiene sesiones disponibles.",
     },
     {
       name: "a form that fails to load",

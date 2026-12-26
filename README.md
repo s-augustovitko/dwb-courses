@@ -13,7 +13,7 @@ Course registration and admin CRM for DWB: public registration forms with Culqi 
 Requires Podman, Make, a C toolchain (gcc; the SQLite driver uses CGO for the host-side `make build`, `make test` and `make migrate_up`) and [mise](https://mise.jdx.dev); `make tools` installs the pinned Go, Bun, sqlc, golangci-lint, the security scanners and uv from `mise.toml`, then Ansible.
 
 ```sh
-cp env/example.env env/local.env   # fill in REGISTRATION_TOKEN_KEY; any Culqi values work locally
+cp env/example.env env/local.env   # fill in REGISTRATION_TOKEN_KEY and CULQI_RSA_PUBLIC_KEY (it says how)
 make tools              # mise install, ansible
 make deps               # go mod tidy, sqlc generate, bun i
 make run                # starts the local stack
@@ -62,7 +62,7 @@ Staff sessions live in the API's memory, so every API restart or deploy logs sta
 | Server sizing, monitor host, Litestream on/off | `infra/ansible/host_vars/<env>.yml` |
 | Release version | `VERSION` (bump it to release) |
 
-`email.provider` picks how emails are sent: `zoho` (stage, prod) or `smtp` (local Mailpit). Env vars override the YAML. Only the `env/*example.env` templates are in git, so keep the real files in a password manager. `CULQI_RSA_PUBLIC_KEY` is one line, with `\n` where the PEM has line breaks; the API decodes them.
+`email.provider` picks how emails are sent: `zoho` (stage, prod) or `smtp` (local Mailpit). Env vars override the YAML. Only the `env/*example.env` templates are in git, so keep the real files in a password manager. `CULQI_RSA_PUBLIC_KEY` is one line, with `\n` where the PEM has line breaks; the API decodes them and does not start with an invalid key. Locally any valid RSA public key works, and so do any values for the other Culqi keys.
 
 The SPA loads Culqi's checkout and 3DS scripts from `culqi.checkout_url` and `culqi.threeds_url`, which the public payment config endpoint hands it. The server Caddyfile's Content-Security-Policy must allow those hosts, so change both together.
 
@@ -84,7 +84,7 @@ Turning it off again (`litestream: false`, `make deploy`) removes its units, sec
 | Server lost | New server, update `DEPLOY_HOST`, `make host_first`, `make deploy`; only with Litestream on does the database restore from the replica |
 | Check the backup | Only with Litestream on: `make db_verify` |
 
-Each deploy that changes the images keeps the units and `config.yaml` that ran before in `~/app/release/previous`, and `make rollback` swaps them along with the images (secrets stay as they are). A server whose last deploy used an older playbook has no such copy, so `make rollback` refuses until one deploy with this playbook has run.
+Each deploy that changes the images (a new commit, or the first build of the day, which adds the latest Alpine patches) keeps the units and `config.yaml` that ran before in `~/app/release/previous`, and `make rollback` swaps them along with the images (secrets stay as they are). A server whose last deploy used an older playbook has no such copy, so `make rollback` refuses until one deploy with this playbook has run.
 
 **Rolling back to a release from before River**: `make rollback` puts back that release's own units (its migrate unit runs goose, not `-migrate`) and config, and gives Caddy's certificates back to the user its Caddy runs as, so the rollback itself needs nothing else. The old image does not keep `search_text`, so once the newer release runs again the staff search misses the people registered meanwhile and finds the edited ones by their old data (migration 0013 never runs again). List both with `SELECT id FROM submissions WHERE search_text = '' OR updated_at >= unixepoch('2026-10-18 09:00:00')`, using the UTC time of the rollback, and save each registrant's personal data once from the admin.
 

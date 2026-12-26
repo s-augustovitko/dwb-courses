@@ -68,6 +68,10 @@
           {
             "context": "Test Web",
             "integration_id": 15368
+          },
+          {
+            "context": "Images",
+            "integration_id": 15368
           }
         ]
       }

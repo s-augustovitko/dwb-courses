@@ -124,73 +124,56 @@ describe("PublicFormView", () => {
   });
 
   it.each([
+    { name: "every session included", form: { disableSessionSelection: true } },
     {
-      name: "without sessions",
-      disableSessionSelection: false,
-      disableMealSelection: false,
-      sessions: [],
-      meals: TEST_FORM.meals,
-      want: false,
-      text: "Este formulario aún no tiene sesiones disponibles.",
+      name: "every session and meal included",
+      form: { disableSessionSelection: true, disableMealSelection: true },
     },
     {
-      name: "without sessions nor session selection",
-      disableSessionSelection: true,
-      disableMealSelection: false,
-      sessions: [],
-      meals: TEST_FORM.meals,
-      want: true,
-      text: "",
+      name: "every session included and no meals",
+      form: { disableSessionSelection: true, meals: [] },
     },
-    {
-      name: "with meal selection but without meals",
-      disableSessionSelection: true,
-      disableMealSelection: false,
-      sessions: [],
-      meals: [],
-      want: false,
-      text: "Este formulario aún no tiene comidas disponibles.",
-    },
-    {
-      name: "with both selections disabled",
-      disableSessionSelection: true,
-      disableMealSelection: true,
-      sessions: TEST_FORM.sessions,
-      meals: TEST_FORM.meals,
-      want: false,
-      text: "Este formulario aún no tiene sesiones ni comidas disponibles.",
-    },
-  ])(
-    "offers a form only when it can be completed: $name",
-    async ({
-      disableSessionSelection,
-      disableMealSelection,
-      sessions,
-      meals,
-      want,
-      text,
-    }) => {
-      renderView(
-        {},
-        {
-          ...TEST_FORM,
-          sessions,
-          meals,
-          disableSessionSelection,
-          disableMealSelection,
-        },
-      );
-      await screen.findByRole("heading", { name: TEST_FORM.title });
+    { name: "sessions to pick and no meals", form: { meals: [] } },
+  ])("offers a form with $name", async ({ form }) => {
+    renderView({}, { ...TEST_FORM, ...form });
 
-      expect(Boolean(screen.queryByRole("button", { name: /Local/ }))).toBe(
-        want,
-      );
+    expect(
+      await screen.findByRole("button", { name: /Local/ }),
+    ).toBeInTheDocument();
+  });
 
-      if (text) {
-        expect(screen.getByText(text)).toBeInTheDocument();
-      }
+  it.each([
+    {
+      name: "without sessions to pick",
+      form: { sessions: [] },
+      want: "Este formulario aún no tiene sesiones disponibles.",
     },
-  );
+    {
+      name: "that includes every session but has none",
+      form: { sessions: [], disableSessionSelection: true },
+      want: "Este formulario aún no tiene sesiones disponibles.",
+    },
+    {
+      name: "that includes every session but none has a price",
+      form: {
+        disableSessionSelection: true,
+        sessions: TEST_FORM.sessions.map((s) => ({ ...s, prices: [] })),
+      },
+      want: "Este formulario no está disponible por ahora.",
+    },
+    {
+      name: "without currencies",
+      form: { currencies: [] },
+      want: "Este formulario no está disponible por ahora.",
+    },
+  ])("does not offer a form $name", async ({ form, want }) => {
+    renderView({}, { ...TEST_FORM, ...form });
+
+    expect(await screen.findByText(want)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Local/ }),
+    ).not.toBeInTheDocument();
+  });
 
   it.each([
     { name: "first name", label: /Nombres/, want: "given-name" },
@@ -495,6 +478,20 @@ describe("PublicFormView", () => {
       Method.POST,
       { body: expect.anything() },
     );
+  });
+
+  it("moves the focus to the page when the review opens and closes", async () => {
+    renderView();
+    await pickLocal();
+    await fillPerson();
+    await fillSelection();
+
+    await review();
+    await screen.findByText("Revisa tu inscripción");
+    expect(screen.getByRole("main")).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("main")).toHaveFocus();
   });
 
   it("goes back to the fields with their values", async () => {

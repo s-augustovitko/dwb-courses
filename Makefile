@@ -1,3 +1,7 @@
+# Any failing command fails its target, also inside a loop or a pipe.
+SHELL := /bin/bash
+.SHELLFLAGS := -euo pipefail -c
+
 .PHONY: all
 all: tools deps lint migrate_up run
 
@@ -9,7 +13,8 @@ DB_FILE=${DB_FILE_PATH}/main.db
 
 # Tag of the images make images makes; CI_TAG lets two runs share a machine without clobbering.
 CI_TAG ?= ci
-TRIVY_FLAGS := --severity HIGH,CRITICAL --exit-code 1 --ignorefile .github/trivyignore
+BUILD_DATE := $(shell date +%F)
+TRIVY_FLAGS := --severity HIGH,CRITICAL --exit-code 1
 SHELL_SCRIPTS := infra/scripts/check-deploy-env.sh infra/scripts/check-resources.sh infra/scripts/check-resources.test.sh infra/scripts/check-version.sh
 DOCKERFILES := infra/Dockerfile infra/Dockerfile.web local/Dockerfile.server local/Dockerfile.web
 PLAYBOOKS := $(filter-out infra/ansible/inventory.yml,$(wildcard infra/ansible/*.yml))
@@ -71,10 +76,10 @@ build: ## Builds the API and the web app
 .PHONY: images
 images: ## Builds and scans the images
 	@cd web && bun run build
-	@${DOCKER} build --build-arg VERSION=$(shell cat VERSION) -f infra/Dockerfile -t localhost/dwb-courses-api:$(CI_TAG) .
-	@${DOCKER} build -f infra/Dockerfile.web -t localhost/dwb-courses-web:$(CI_TAG) .
+	@${DOCKER} build --build-arg BUILD_DATE=$(BUILD_DATE) --build-arg VERSION=$(shell cat VERSION) -f infra/Dockerfile -t localhost/dwb-courses-api:$(CI_TAG) .
+	@${DOCKER} build --build-arg BUILD_DATE=$(BUILD_DATE) -f infra/Dockerfile.web -t localhost/dwb-courses-web:$(CI_TAG) .
 	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) localhost/dwb-courses-api:$(CI_TAG)
-	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) localhost/dwb-courses-web:$(CI_TAG)
+	@trivy image --image-src ${DOCKER} $(TRIVY_FLAGS) --ignorefile .github/trivyignore localhost/dwb-courses-web:$(CI_TAG)
 
 .PHONY: clean-images
 clean-images:
