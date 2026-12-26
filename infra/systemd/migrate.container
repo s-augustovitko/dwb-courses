@@ -16,7 +16,7 @@ UserNS=keep-id:uid=1001,gid=1001
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
-PodmanArgs=--memory=128m
+PodmanArgs=--memory=128m --memory-swap=128m
 
 [Service]
 Type=oneshot

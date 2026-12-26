@@ -10,7 +10,7 @@ Course registration and admin CRM for DWB: public registration forms with Culqi 
 
 ## Development Run
 
-Requires Podman, Make, a C toolchain (gcc; the SQLite driver uses CGO for the host-side `make build`, `make test` and `make migrate_up`) and [mise](https://mise.jdx.dev); `make tools` installs the pinned Go, Bun, sqlc, golangci-lint and uv from `mise.toml`, then Ansible.
+Requires Podman, Make, a C toolchain (gcc; the SQLite driver uses CGO for the host-side `make build`, `make test` and `make migrate_up`) and [mise](https://mise.jdx.dev); `make tools` installs the pinned Go, Bun, sqlc, golangci-lint, the security scanners and uv from `mise.toml`, then Ansible.
 
 ```sh
 cp env/example.env env/local.env   # fill in REGISTRATION_TOKEN_KEY; any Culqi values work locally
@@ -29,9 +29,10 @@ The API container applies the River and app migrations to `local/db_data/main.db
 | Command | What it does |
 |---|---|
 | `make fix` | Regenerates the sqlc code and formats the Go and web code |
-| `make check` | Exactly what CI runs: `make lint`, `make build`, `make test` |
-| `make lint` | sqlc vet, go vet, golangci-lint (lint and format check), biome, oxlint and the version and resources checks, without changing files |
+| `make check` | Exactly what CI runs: `make lint`, `make build`, `make test`, `make images` |
+| `make lint` | sqlc vet, go vet, golangci-lint (lint and format check), biome, oxlint, the version and resource checks, the security scans (gitleaks, govulncheck, osv-scanner, actionlint, shellcheck, hadolint, ansible-lint) and the resource fixtures, without changing files |
 | `make build` | Builds the API and the web app |
+| `make images` | Builds both images and scans them with Trivy |
 | `make test` | Go tests with the race detector, then the web tests (Vitest) |
 | `make logs SERVICE=<name>`, `make clean`, `make help` | Tails a service's logs, stops the stack, lists every target |
 
@@ -61,7 +62,7 @@ Staff sessions live in the API's memory, so every API restart or deploy logs sta
 | Server sizing, monitor host, Litestream on/off | `infra/ansible/host_vars/<env>.yml` |
 | Release version | `VERSION` (bump it to release) |
 
-`email.provider` picks how emails are sent: `zoho` (stage, prod) or `smtp` (local Mailpit). Env vars override the YAML. Only the `env/*example.env` templates are in git, so keep the real files in a password manager.
+`email.provider` picks how emails are sent: `zoho` (stage, prod) or `smtp` (local Mailpit). Env vars override the YAML. Only the `env/*example.env` templates are in git, so keep the real files in a password manager. `CULQI_RSA_PUBLIC_KEY` is one line, with `\n` where the PEM has line breaks; the API decodes them.
 
 The SPA loads Culqi's checkout and 3DS scripts from `culqi.checkout_url` and `culqi.threeds_url`, which the public payment config endpoint hands it. The server Caddyfile's Content-Security-Policy must allow those hosts, so change both together.
 
@@ -100,7 +101,7 @@ infra/
   Dockerfile         API image
   Dockerfile.web     Caddy image with the built SPA
   config/            Caddyfile and litestream.yml for the server
-  scripts/           Checks run by make (version, resources, deploy env)
+  scripts/           Checks run by make (version, resources with fixtures, deploy env)
   systemd/           Podman Quadlet units (api, caddy, dozzle, migrate, litestream, litestream-restore) and the dwb network
   ansible/           Playbooks: host setup, deploy, rollback, backups
 local/               Local compose stack, Caddyfile and data

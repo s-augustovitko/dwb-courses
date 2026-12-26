@@ -124,26 +124,71 @@ describe("PublicFormView", () => {
   });
 
   it.each([
-    { name: "without sessions", disableSessionSelection: false, want: false },
+    {
+      name: "without sessions",
+      disableSessionSelection: false,
+      disableMealSelection: false,
+      sessions: [],
+      meals: TEST_FORM.meals,
+      want: false,
+      text: "Este formulario aún no tiene sesiones disponibles.",
+    },
     {
       name: "without sessions nor session selection",
       disableSessionSelection: true,
+      disableMealSelection: false,
+      sessions: [],
+      meals: TEST_FORM.meals,
       want: true,
+      text: "",
+    },
+    {
+      name: "with meal selection but without meals",
+      disableSessionSelection: true,
+      disableMealSelection: false,
+      sessions: [],
+      meals: [],
+      want: false,
+      text: "Este formulario aún no tiene comidas disponibles.",
+    },
+    {
+      name: "with both selections disabled",
+      disableSessionSelection: true,
+      disableMealSelection: true,
+      sessions: TEST_FORM.sessions,
+      meals: TEST_FORM.meals,
+      want: false,
+      text: "Este formulario aún no tiene sesiones ni comidas disponibles.",
     },
   ])(
     "offers a form only when it can be completed: $name",
-    async ({ disableSessionSelection, want }) => {
-      renderView({}, { ...TEST_FORM, sessions: [], disableSessionSelection });
+    async ({
+      disableSessionSelection,
+      disableMealSelection,
+      sessions,
+      meals,
+      want,
+      text,
+    }) => {
+      renderView(
+        {},
+        {
+          ...TEST_FORM,
+          sessions,
+          meals,
+          disableSessionSelection,
+          disableMealSelection,
+        },
+      );
       await screen.findByRole("heading", { name: TEST_FORM.title });
 
       expect(Boolean(screen.queryByRole("button", { name: /Local/ }))).toBe(
         want,
       );
-      expect(
-        Boolean(
-          screen.queryByText("Este formulario no está disponible por ahora."),
-        ),
-      ).toBe(!want);
+
+      if (text) {
+        expect(screen.getByText(text)).toBeInTheDocument();
+      }
     },
   );
 

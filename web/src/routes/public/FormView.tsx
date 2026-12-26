@@ -61,9 +61,26 @@ const FormContent: Component<{
   const audience = () =>
     picked() ?? (audiences().length === 1 ? audiences()[0] : null);
 
-  const available = () =>
-    audiences().length > 0 &&
-    (props.form.sessions.length > 0 || props.form.disableSessionSelection);
+  // A registration needs a session unless the form hides sessions, in which case it needs a meal.
+  const hasSelectableItems = () =>
+    props.form.disableSessionSelection
+      ? !props.form.disableMealSelection && props.form.meals.length > 0
+      : props.form.sessions.length > 0;
+
+  const available = () => audiences().length > 0 && hasSelectableItems();
+
+  const unavailableText = () => {
+    if (audiences().length === 0) {
+      return "Este formulario no está disponible por ahora.";
+    }
+    if (props.form.disableSessionSelection && props.form.disableMealSelection) {
+      return "Este formulario aún no tiene sesiones ni comidas disponibles.";
+    }
+    if (!props.form.disableSessionSelection) {
+      return "Este formulario aún no tiene sesiones disponibles.";
+    }
+    return "Este formulario aún no tiene comidas disponibles.";
+  };
 
   // The cart's page needs the new token, so registering waits for the API.
   const register = action(function* (payload: Record<string, unknown>) {
@@ -105,10 +122,7 @@ const FormContent: Component<{
         </p>
       </Show>
 
-      <Show
-        when={available()}
-        fallback={<p>Este formulario no está disponible por ahora.</p>}
-      >
+      <Show when={available()} fallback={<p>{unavailableText()}</p>}>
         <Show
           when={audience()}
           fallback={<AudiencePicker form={props.form} onPick={setPicked} />}

@@ -1,8 +1,9 @@
 package config
 
 var (
-	ParseTokenKey    = parseTokenKey
-	ValidateRequired = validateRequired
-	DefaultConfig    = defaultConfig
-	ReadFile         = readFile
+	ParseRSAPublicKey = parseRSAPublicKey
+	ParseTokenKey     = parseTokenKey
+	ValidateRequired  = validateRequired
+	DefaultConfig     = defaultConfig
+	ReadFile          = readFile
 )

@@ -9,14 +9,31 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"dwb-courses/internal/api"
+	"dwb-courses/internal/config"
 	"dwb-courses/internal/validate"
 )
 
 func newApp(srv server) *fiber.App {
-	cfg := srv.cfg
+	app := fiber.New(newFiberConfig(srv.cfg))
 
+	setupMiddlewares(app, srv)
+
+	group := app.Group("/api/v1")
+	registerRoutes(group, srv)
+
+	app.Use(func(_ fiber.Ctx) error {
+		return api.Error(api.ErrorTypeNotFound, nil)
+	})
+
+	return app
+}
+
+// newFiberConfig is Fiber's configuration. Caddy reaches the api over
+// loopback in production and over the private Compose network locally, so
+// both are trusted proxies; the api publishes nowhere else.
+func newFiberConfig(cfg *config.Config) fiber.Config {
 	//exhaustruct:ignore // large external struct; Fiber defaults wanted
-	app := fiber.New(fiber.Config{
+	return fiber.Config{
 		AppName:        cfg.Service.Name,
 		RequestMethods: cfg.Cors.Methods,
 
@@ -37,22 +54,11 @@ func newApp(srv server) *fiber.App {
 			Private:    true,
 			Proxies:    []string{},
 			LinkLocal:  false,
-			Loopback:   false,
+			Loopback:   true,
 			UnixSocket: false,
 		},
 		EnableIPValidation: true,
-	})
-
-	setupMiddlewares(app, srv)
-
-	group := app.Group("/api/v1")
-	registerRoutes(group, srv)
-
-	app.Use(func(_ fiber.Ctx) error {
-		return api.Error(api.ErrorTypeNotFound, nil)
-	})
-
-	return app
+	}
 }
 
 // serve runs the Fiber app and blocks until shutdown or a listen failure.

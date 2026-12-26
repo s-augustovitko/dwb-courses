@@ -16,6 +16,7 @@ ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
 PodmanArgs={{ podman_args.litestream }}
+Environment=GOMEMLIMIT={{ gomemlimit.litestream }}
 # Final WAL push
 StopTimeout=40
 

@@ -1,0 +1,24 @@
+# Time-boxed accepted Trivy findings: one CVE per line with
+# `exp:YYYY-MM-DD` (max 90 days, 30 for CRITICAL), a reason, and an owner.
+
+# Caddy/golang.org/x/net/html: Caddy parses no HTML (no templates); awaiting a Caddy release with the fix. Owner: @s-augustovitko.
+CVE-2026-78661 exp:2027-03-08
+
+# Caddy/klauspost/compress zstd: Caddy only encodes responses, never decodes zstd input; awaiting a Caddy release with 1.20.2. Owner: @s-augustovitko.
+CVE-2026-116591 exp:2027-03-11
+
+# Caddy/go-jose v3.0.5: Caddy runs no acme_server and handles no JWTs, so it never parses an untrusted JWK; awaiting a Caddy release with a fixed go-jose. Owner: @s-augustovitko.
+CVE-2026-116587 exp:2027-03-14
+
+# Caddy 2.11.9-alpine is built with Go 1.27.3 and golang.org/x/net v0.60.0 (HTTP trailers, header
+# parsing, IDNA); there is no newer Caddy image yet. Re-review on the next caddy bump (Renovate).
+# Owner: @s-augustovitko.
+CVE-2026-97044 exp:2027-03-15
+CVE-2026-97047 exp:2027-03-15
+CVE-2026-97048 exp:2027-03-15
+CVE-2026-97049 exp:2027-03-15
+CVE-2026-97053 exp:2027-03-15
+
+# Caddy 2.11.9-alpine's Go 1.27.3 stdlib (fixed in 1.27.5); there is no newer Caddy image yet.
+# Re-review on the next caddy bump (Renovate). Owner: @s-augustovitko.
+CVE-2026-97050 exp:2027-03-17
