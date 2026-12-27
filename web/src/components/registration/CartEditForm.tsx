@@ -69,6 +69,22 @@ export function offeredSelection<T extends SelectionValues>(
   };
 }
 
+/** The selection, started over in the first currency when its own is no longer offered. */
+export function inOfferedCurrency<T extends SelectionValues>(
+  selection: T,
+  currencies: PublicCurrency[],
+): T {
+  if (currencies.some(({ code }) => code === selection.currencyCode)) {
+    return selection;
+  }
+  return {
+    ...selection,
+    currencyCode: currencies[0]?.code ?? "",
+    sessionIds: [],
+    mealIds: [],
+  };
+}
+
 type Props = {
   of: FormStore<SelectionSchema>;
   form: PublicForm;

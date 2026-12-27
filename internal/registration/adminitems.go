@@ -100,7 +100,7 @@ func editItems(
 }
 
 // replaceItems adds and removes what changed and reports whether the order
-// kept every session the form still offers.
+// still has sessions and kept every one the form offers.
 func replaceItems(
 	ctx context.Context,
 	q *database.Queries,
@@ -139,6 +139,10 @@ func replaceItems(
 
 	if err := applyChanges(ctx, meals, mealChanges, prices); err != nil {
 		return false, err
+	}
+
+	if len(body.SessionIDs) == 0 {
+		return false, nil
 	}
 
 	return keepsOffered(ctx, sessions, sessionChanges)

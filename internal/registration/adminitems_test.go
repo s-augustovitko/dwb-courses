@@ -209,6 +209,51 @@ func TestAdminEditItemsKeepsTheDiscountWhenASessionIsAddedLater(t *testing.T) {
 	}
 }
 
+func TestAdminEditItemsDropsTheDiscountWithTheLastSession(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		deactivate string
+	}{
+		{"sessions the form still offers", "SELECT 1"},
+		{"deactivated sessions", "UPDATE sessions SET is_active = FALSE"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, cookie, form := staffAdmin(t)
+			db := app.Server.DB()
+			staffExec(
+				t,
+				db,
+				"UPDATE forms SET disable_session_selection = TRUE",
+			)
+
+			orderID := seedStaffOrder(t, db, form, staffPendingOrder())
+			meals := []uuid.UUID{form.Meal}
+
+			before := staffDecode(t, staffEditItems(t, app, cookie, orderID,
+				staffItems([]uuid.UUID{form.Session, form.Session2}, meals,
+					vegetarian, nil)))
+
+			staffExec(t, db, tt.deactivate)
+
+			after := staffDecode(t, staffEditItems(t, app, cookie, orderID,
+				staffItems(nil, meals, vegetarian, nil)))
+
+			if len(before.Discounts) != 1 || len(after.Discounts) != 0 ||
+				after.TotalCents != staffMealPEN {
+				t.Errorf("take out %s = %d then %d discounts, total %d; "+
+					"want 1 then 0, %d",
+					tt.name, len(before.Discounts), len(after.Discounts),
+					after.TotalCents, staffMealPEN)
+			}
+		})
+	}
+}
+
 func TestAdminEditItemsNeedsASessionOnlyWhenTheFormOffersAChoice(t *testing.T) {
 	t.Parallel()
 
