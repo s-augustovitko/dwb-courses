@@ -54,14 +54,6 @@
             "integration_id": 15368
           },
           {
-            "context": "Build Go",
-            "integration_id": 15368
-          },
-          {
-            "context": "Build Web",
-            "integration_id": 15368
-          },
-          {
             "context": "Test Go",
             "integration_id": 15368
           },

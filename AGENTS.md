@@ -298,8 +298,9 @@ docs page for Markdown).
 - The local stack (`make run`) never reaches a real external service: each has a local stand-in
   (emails land in Mailpit).
 - Images are built on the developer's machine and deployed with Ansible to Podman Quadlets. Only
-  Caddy is reachable from outside; other containers publish at most on `127.0.0.1`. Containers
-  run as non-root.
+  Caddy is reachable from outside; other containers publish at most on `127.0.0.1`. No container
+  runs as root, and its user is always explicit and numeric: `USER` in every Dockerfile we build,
+  and `user:`, `User=` or `--user` for a third-party image.
 - Every long-running container gets its memory ceiling (`--memory`), an equal `--memory-swap` and
   a CPU weight (`--cpu-shares`, never a hard CPU limit) from `podman_args` in
   `infra/ansible/host_vars/<env>.yml`; a long-running Go container also gets `GOMEMLIMIT` at 70-80%
@@ -308,10 +309,12 @@ docs page for Markdown).
   carries both. `infra/scripts/check-resources.sh`, with `check-resources.test.sh`, checks it in
   `make lint`.
 - Pin an exact version of every dependency and tool, wherever it is declared (no ranges, no
-  `latest`; e.g. `caddy:2.11.9-alpine`). The server's apt packages are the exception: they stay
-  unpinned so automatic security updates reach them. The images also run `apk upgrade --no-cache`
-  on their pinned base for Alpine security patches, in a layer the `BUILD_DATE` build argument
-  refreshes daily; `make images` scans the result.
+  `latest`; e.g. `caddy:2.11.9-alpine`), and only by version, never by hash (no `@sha256:…`
+  digests, no commit SHAs for GitHub Actions; lockfiles keep the hashes their tools write). The
+  server's apt packages are the exception: they stay unpinned so automatic security updates reach
+  them. The images also run `apk upgrade --no-cache` on their pinned base for Alpine security
+  patches, in a layer the `BUILD_DATE` build argument refreshes daily; `make images` scans the
+  result.
 - The project's version is written once, in `VERSION`: images, logs and deploys read it. Bump it to
   release; never hard-code it elsewhere (`make lint` checks it).
 

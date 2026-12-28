@@ -1,9 +1,9 @@
 name: Lint
 
+# Pull requests only: the ruleset requires these checks on an up-to-date branch, so a merge to main
+# is code they already passed.
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
 
 permissions:
@@ -21,20 +21,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          # gitleaks scans the full history (`make lint`).
+          # gitleaks scans the full history (`make lint-go`).
           fetch-depth: 0
           persist-credentials: false
       - uses: jdx/mise-action@v5.4.0
       # Ansible (used by ansible-lint and the playbook checks) is installed with uv.
       - run: make tools
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # `make lint` needs the sqlc-generated internal/database and web/node_modules.
+      # `make lint-go` needs the sqlc-generated internal/database.
       - run: sqlc generate
-      - run: bun install --frozen-lockfile
-        working-directory: web
-      # `make lint` runs every check, including the security scans, the resource fixtures and the
-      # Ansible checks.
-      - run: make lint DOCKER=docker
+      # Every check except the web linters, including the security scans, the resource fixtures and
+      # the Ansible checks.
+      - run: make lint-go DOCKER=docker
 
   web:
     name: Lint Web

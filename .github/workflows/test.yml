@@ -1,9 +1,9 @@
 name: Test
 
+# Pull requests only: the ruleset requires these checks on an up-to-date branch, so a merge to main
+# is code they already passed.
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
 
 permissions:

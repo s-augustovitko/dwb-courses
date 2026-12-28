@@ -29,8 +29,8 @@ The API container applies the River and app migrations to `local/db_data/main.db
 | Command | What it does |
 |---|---|
 | `make fix` | Regenerates the sqlc code and formats the Go and web code |
-| `make check` | Exactly what CI runs: `make lint`, `make build`, `make test`, `make images` |
-| `make lint` | sqlc vet, go vet, golangci-lint (lint and format check), biome, oxlint, the version and resource checks, the security scans (gitleaks, govulncheck, osv-scanner, actionlint, shellcheck, hadolint, ansible-lint) and the resource fixtures, without changing files |
+| `make check` | Exactly what CI runs: `make lint`, `make test`, `make images` |
+| `make lint` | go vet, golangci-lint (lint and format check), biome, oxlint, the version and resource checks, the security scans (gitleaks, govulncheck, osv-scanner, actionlint, shellcheck, hadolint, ansible-lint) and the resource fixtures, without changing files |
 | `make build` | Builds the API and the web app |
 | `make images` | Builds both images and scans them with Trivy |
 | `make test` | Go tests with the race detector, then the web tests (Vitest) |

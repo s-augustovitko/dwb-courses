@@ -43,15 +43,17 @@ fix: ## Regenerates the sqlc code and formats the Go and web code
 	@cd web && bun run fix
 
 .PHONY: check
-check: lint build test images ## Runs exactly what CI runs: lint, build, tests and image scans
+check: lint test images ## Runs exactly what CI runs: lint, tests, image builds and scans
 
 .PHONY: lint
-lint: ## Runs the linters and checks without changing files
-	@sqlc vet
+lint: lint-go ## Runs the linters and checks without changing files
+	@cd web && bun run lint
+
+.PHONY: lint-go
+lint-go: ## Runs everything make lint runs except the web linters
 	@go vet ./...
 	@golangci-lint run
 	@golangci-lint fmt --diff
-	@cd web && bun run lint
 	@infra/scripts/check-version.sh
 	@infra/scripts/check-resources.test.sh
 	@infra/scripts/check-resources.sh

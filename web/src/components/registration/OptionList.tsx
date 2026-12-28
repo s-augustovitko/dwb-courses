@@ -7,7 +7,7 @@ import { formatDateTime, toggleValue } from "~/utils";
 import { isPriced, toSwitchOption } from "./pricing";
 import type { SelectionSchema } from "./validation";
 
-export type Mode = "NONE" | "ALL" | "DAY" | "EACH";
+type Mode = "NONE" | "ALL" | "DAY" | "EACH";
 
 const dayKey = (option: PublicOption) =>
   dayjs(option.date).format("YYYY-MM-DD");
