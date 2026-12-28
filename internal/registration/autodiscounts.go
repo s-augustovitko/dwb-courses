@@ -18,31 +18,27 @@ func isMealsIncluded(discountType string) bool {
 	return discount.Type(discountType) == discount.TypeMealsIncluded
 }
 
-type qualification struct {
-	allSessions bool
-	hasMeals    bool
+func stillEarned(discountType string, keptSessions bool, meals int64) bool {
+	return keptSessions && (!isMealsIncluded(discountType) || meals > 0)
 }
 
-func (q qualification) allowsDiscountType(discountType string) bool {
-	return q.allSessions &&
-		(!isMealsIncluded(discountType) || q.hasMeals)
-}
-
-// syncAutomaticDiscounts keeps automatic lines while every session stays
-// selected (an early bird survives edits) and adds newly eligible ones.
+// syncAutomaticDiscounts keeps the automatic lines unless the edit took a
+// session out, so one the form added later costs nobody their discount, and
+// adds newly eligible ones.
 func syncAutomaticDiscounts(
 	ctx context.Context,
 	q *database.Queries,
 	reg registrationRef,
+	keptSessions bool,
 ) error {
-	form, sub, order := reg.form, reg.sub, reg.order
+	sub, order := reg.sub, reg.order
 
 	lines, err := q.ListOrderDiscountLines(ctx, order.id)
 	if err != nil {
 		return fmt.Errorf("list discount lines: %w", err)
 	}
 
-	qualifies, err := selectionQualifies(ctx, q, form, sub.ID)
+	_, meals, err := submissionItemCounts(ctx, q, sub.ID)
 	if err != nil {
 		return err
 	}
@@ -55,7 +51,7 @@ func syncAutomaticDiscounts(
 			continue
 		}
 
-		if !qualifies.allowsDiscountType(line.DiscountType) {
+		if !stillEarned(line.DiscountType, keptSessions, meals) {
 			if err := q.DeleteOrderDiscountItem(ctx, line.ID); err != nil {
 				return fmt.Errorf("delete discount line: %w", err)
 			}
@@ -121,34 +117,6 @@ func setDiscountAmount(
 	}
 
 	return nil
-}
-
-func selectionQualifies(
-	ctx context.Context,
-	q *database.Queries,
-	form database.Form,
-	submissionID []byte,
-) (qualification, error) {
-	selected, meals, err := submissionItemCounts(ctx, q, submissionID)
-	if err != nil {
-		return qualification{}, err
-	}
-
-	unselected, err := q.CountUnselectedActiveSessions(
-		ctx,
-		database.CountUnselectedActiveSessionsParams{
-			FormID: form.ID, SubmissionID: submissionID,
-		},
-	)
-	if err != nil {
-		return qualification{}, fmt.Errorf("count unselected sessions: %w", err)
-	}
-
-	// Sessions deactivated after the registration still count as selected.
-	return qualification{
-		allSessions: selected > 0 && unselected == 0,
-		hasMeals:    meals > 0,
-	}, nil
 }
 
 func addEligibleDiscounts(

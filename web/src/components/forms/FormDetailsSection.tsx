@@ -205,7 +205,7 @@ export const FormDetailsSection: Component<Props> = (props) => {
       <ConfirmModal
         open={Boolean(removeCurrencyConfirm())}
         title="Quitar moneda"
-        message={`¿Seguro que deseas quitar ${removeCurrencyConfirm()?.displayName ?? ""}? Se eliminarán los precios asociados en sesiones, comidas y descuentos.`}
+        message={`¿Seguro que deseas quitar ${removeCurrencyConfirm()?.displayName ?? ""}? Sus precios se conservan y volverán si la agregas de nuevo, salvo en las sesiones, comidas y descuentos que edites mientras tanto.`}
         confirmLabel="Quitar"
         danger
         onCancel={() => setRemoveCurrencyConfirm(null)}

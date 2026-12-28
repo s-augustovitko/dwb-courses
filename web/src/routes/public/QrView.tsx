@@ -17,7 +17,12 @@ import {
   fetchQr,
   PaymentPendingNotice,
 } from "~/components/registration";
-import { formatCents, undefinedIfNotFound, usePageTitle } from "~/utils";
+import {
+  formatCents,
+  isApiError,
+  undefinedIfNotFound,
+  usePageTitle,
+} from "~/utils";
 
 const QR_SIZE_PX = 256; // keep in sync with .qr-canvas in index.css
 const LOGO_URL = "/dwb-logo.webp";
@@ -86,11 +91,17 @@ const QrCanvas: Component<{ url: string }> = (props) => {
   );
 };
 
+/** A registration still in draft answers CONFLICT: it has no QR code yet. */
+const undefinedIfNotConfirmed = (err: unknown) =>
+  isApiError(err, "CONFLICT") ? undefined : undefinedIfNotFound(err);
+
 const PublicQrView: Component = () => {
   const params = useParams<{ token: string }>();
   usePageTitle(() => "Tu código QR");
 
-  const qr = createMemo(() => fetchQr(params.token).catch(undefinedIfNotFound));
+  const qr = createMemo(() =>
+    fetchQr(params.token).catch(undefinedIfNotConfirmed),
+  );
   const cart = createMemo(() =>
     fetchCart(params.token).catch(undefinedIfNotFound),
   );

@@ -150,6 +150,44 @@ describe("EditItemsModal", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it("takes out every session of a form without session selection", async () => {
+    const onSave = renderModal(STAFF_REG, () =>
+      Promise.resolve({ ...FORM, disableSessionSelection: true }),
+    );
+
+    await toggle("Sesiones", /^Sesión de apertura/);
+    await save();
+
+    expect(onSave).toHaveBeenCalledWith("/items", Method.PUT, {
+      sessionIds: [],
+      mealIds: ["m1"],
+      dietaryPreference: "REGULAR",
+      overrides: [],
+    });
+  });
+
+  it("saves a meals-only registration but not an empty one", async () => {
+    const onSave = renderModal({ ...STAFF_REG, sessions: [] });
+
+    await toggle("Comidas", /^Almuerzo/);
+    await save();
+
+    expect(
+      screen.getByRole("button", { name: /Sesiones/ }),
+    ).toHaveAccessibleErrorMessage("Selecciona al menos una sesión o comida");
+    expect(onSave).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /^Almuerzo/ }));
+    await save();
+
+    expect(onSave).toHaveBeenCalledWith("/items", Method.PUT, {
+      sessionIds: [],
+      mealIds: ["m1"],
+      dietaryPreference: "REGULAR",
+      overrides: [],
+    });
+  });
+
   it("asks for the dietary preference when a meal is added", async () => {
     const onSave = renderModal({
       ...STAFF_REG,

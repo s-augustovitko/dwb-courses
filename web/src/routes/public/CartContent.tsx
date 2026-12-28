@@ -22,6 +22,7 @@ import {
   createCardCheckout,
   currenciesFor,
   fetchPublicForm,
+  inOfferedCurrency,
   offeredSelection,
   type Selection,
   type SelectionValues,
@@ -56,20 +57,24 @@ export const CartContent: Component<{
   const notifications = useNotifications();
 
   // Without the form the page only lacks the selection to change: undefined when it was
-  // disabled after registering, null when it failed to load.
+  // disabled or lost the person's currencies after registering, null when it failed to load.
   const formId = createMemo(() => props.cart.formId);
-  const form = createMemo(() =>
-    fetchPublicForm(formId()).catch((err: unknown) =>
-      isApiError(err, "NOT_FOUND") ? undefined : null,
-    ),
-  );
+  const audience = createMemo(() => props.cart.audience);
+  const form = createMemo(() => {
+    const current = audience();
+    return fetchPublicForm(formId()).then(
+      (loaded) =>
+        currenciesFor(loaded, current).length > 0 ? loaded : undefined,
+      (err: unknown) => (isApiError(err, "NOT_FOUND") ? undefined : null),
+    );
+  });
 
   const provider = createMemo(() =>
     props.paymentConfig ? createPaymentProvider(props.paymentConfig) : null,
   );
   const currencies = () => {
     const loaded = form();
-    return loaded ? currenciesFor(loaded, props.cart.audience) : [];
+    return loaded ? currenciesFor(loaded, audience()) : [];
   };
 
   // The changes to keep when the cart or the form's catalog reloads after a conflict.
@@ -82,9 +87,12 @@ export const CartContent: Component<{
     const changes = unsaved();
     return createForm({
       schema: selectionSchema(loaded),
-      initialInput: changes
-        ? offeredSelection(changes, loaded)
-        : cartSelectionInput(props.cart),
+      initialInput: inOfferedCurrency(
+        changes
+          ? offeredSelection(changes, loaded)
+          : cartSelectionInput(props.cart),
+        currencies(),
+      ),
       validate: "change",
     });
   });
@@ -99,15 +107,18 @@ export const CartContent: Component<{
 
   const dirty = () => {
     const edit = editForm();
-    return (
-      isDraft() &&
-      edit !== undefined &&
-      selectionDiffers(getInput(edit), props.cart)
-    );
+    const loaded = form();
+    if (!isDraft() || !edit || !loaded) return false;
+    return selectionDiffers(getInput(edit), props.cart, loaded);
   };
 
+  const formClosed = () => isDraft() && form() === undefined;
+
   const onlineAvailable = () =>
-    Boolean(provider()) && props.cart.onlinePayable && !dirty();
+    Boolean(provider()) &&
+    props.cart.onlinePayable &&
+    !dirty() &&
+    !formClosed();
 
   const polling = createMemo(
     () => props.cart.paymentPending || props.refreshFailed,

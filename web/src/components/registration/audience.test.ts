@@ -48,3 +48,42 @@ describe("currenciesFor", () => {
     expect(currenciesFor(form, audience).map((c) => c.code)).toEqual(want);
   });
 });
+
+describe("a form that includes every session", () => {
+  const usdOnly = TEST_FORM.sessions.map((session) => ({
+    ...session,
+    prices: [{ currencyCode: "USD", amountCents: 3000 }],
+  }));
+
+  it.each([
+    {
+      name: "one session has a price",
+      sessions: TEST_FORM.sessions,
+      hidden: true,
+      want: ["LOCAL", "FOREIGNER"],
+    },
+    {
+      name: "no session has a price in soles",
+      sessions: usdOnly,
+      hidden: true,
+      want: ["FOREIGNER"],
+    },
+    {
+      name: "no session has a price in soles, but the person picks them",
+      sessions: usdOnly,
+      hidden: false,
+      want: ["LOCAL", "FOREIGNER"],
+    },
+  ])("offers the currencies when $name", ({ sessions, hidden, want }) => {
+    const form = {
+      ...TEST_FORM,
+      sessions,
+      disableSessionSelection: hidden,
+    };
+
+    expect(audienceOptions(form)).toEqual(want);
+    expect(currenciesFor(form, "LOCAL")).toHaveLength(
+      want.includes("LOCAL") ? 1 : 0,
+    );
+  });
+});

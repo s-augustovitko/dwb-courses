@@ -127,12 +127,12 @@ func (s server) confirmDraft(
 		return uuid.UUID{}, err
 	}
 
-	sub, form, err := loadSubmissionAndVisibleForm(ctx, q, row)
+	sub, _, err := loadSubmissionAndVisibleForm(ctx, q, row)
 	if err != nil {
 		return uuid.UUID{}, err
 	}
 
-	if err := requireSelection(ctx, q, form, sub.ID); err != nil {
+	if err := requireSession(ctx, q, sub.ID); err != nil {
 		return uuid.UUID{}, err
 	}
 

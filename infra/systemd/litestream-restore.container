@@ -14,7 +14,7 @@ User=1001
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
-PodmanArgs=--memory=256m
+PodmanArgs=--memory=256m --memory-swap=256m
 
 [Service]
 Type=oneshot

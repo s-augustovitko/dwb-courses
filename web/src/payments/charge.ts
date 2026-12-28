@@ -8,6 +8,8 @@ import type {
 export type CardPayment = {
   tokenId: string;
   deviceId: string;
+  /** The amount shown to the person; the API refuses to charge another. */
+  expectedAmountCents: number;
   authentication?: ThreeDSParameters;
 };
 
@@ -35,7 +37,12 @@ export async function chargeCard(
   const deviceId = await cancellable(() => provider.prepare(signal));
   const card = await cancellable(() => provider.collectCard(checkout, signal));
 
-  const result = await submit({ tokenId: card.id, deviceId });
+  const payment = {
+    tokenId: card.id,
+    deviceId,
+    expectedAmountCents: checkout.amountCents,
+  };
+  const result = await submit(payment);
   if (result.status !== "REQUIRES_AUTHENTICATION") return result;
 
   const authentication = await cancellable(() =>
@@ -49,5 +56,5 @@ export async function chargeCard(
       signal,
     ),
   );
-  return submit({ tokenId: card.id, deviceId, authentication });
+  return submit({ ...payment, authentication });
 }

@@ -147,7 +147,7 @@ export const amountField = (params: {
 };
 
 /** Whether trimmed text is empty or an amount from 0 up to maxCents. */
-export function isOptionalMoney(text: string, maxCents: number): boolean {
+function isOptionalMoney(text: string, maxCents: number): boolean {
   if (text === "") return true;
   const cents = parseMoneyToCents(text);
   return cents !== null && cents <= maxCents;

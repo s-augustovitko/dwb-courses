@@ -59,7 +59,7 @@ var (
 	)
 	ErrInvalidWebhook = errors.New("invalid webhook body")
 	ErrCartChanged    = errors.New(
-		"the draft total changed with the current prices",
+		"the total is not the one the registrant saw",
 	)
 	ErrSelectionChanged = errors.New(
 		"items or a donation no longer offered were removed from the draft",
@@ -84,7 +84,7 @@ var (
 		ErrInvalidSelection,
 	)
 	errNoSession = fmt.Errorf(
-		"%w: no session selected on a form with session selection",
+		"%w: no session selected",
 		ErrInvalidSelection,
 	)
 	errItemNotOffered = fmt.Errorf(

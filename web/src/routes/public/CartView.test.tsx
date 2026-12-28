@@ -488,7 +488,7 @@ describe("PublicCartView", () => {
     {
       name: "a removed part of the selection",
       error: "SELECTION_CHANGED",
-      want: "Parte de tu selección ya no está disponible y la quitamos de tu inscripción. Revisa el nuevo total y vuelve a intentarlo.",
+      want: "Tu selección cambió porque el formulario se actualizó. Revisa tus sesiones, comidas y el nuevo total, y vuelve a intentarlo.",
     },
     {
       name: "an unavailable selection",
@@ -543,6 +543,77 @@ describe("PublicCartView", () => {
         screen.queryByRole("checkbox", { name: /Sesión de cierre/ }),
       ).not.toBeInTheDocument(),
     );
+  });
+
+  it.each([
+    {
+      name: "a form that includes every session",
+      form: { disableSessionSelection: true, disableMealSelection: true },
+    },
+    { name: "a form with sessions to pick", form: {} },
+  ])(
+    "moves a draft to a currency still offered: $name",
+    async ({ form: options }) => {
+      const session = {
+        ...TEST_FORM.sessions[0],
+        id: "s9",
+        name: "Sesión en euros",
+        prices: [{ currencyCode: "EUR", amountCents: 3000 }],
+      };
+      const form = {
+        ...TEST_FORM,
+        ...options,
+        currencies: [{ code: "EUR", displayName: "Euros", isDefault: false }],
+        sessions: [session],
+        meals: [],
+      };
+      renderView(
+        {
+          [`GET public/form/${TEST_FORM.id}`]: () => Promise.resolve(form),
+          [`PUT ${CART_PATH}`]: () => Promise.reject(new ApiError("CONFLICT")),
+        },
+        { ...TEST_CART, audience: "FOREIGNER", currencyCode: "USD" },
+      );
+
+      expect(await screen.findByText(/Pulsa "Actualizar"/)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Pagar en línea/ }),
+      ).not.toBeInTheDocument();
+      if (!form.disableSessionSelection) {
+        await userEvent.click(
+          screen.getByRole("checkbox", { name: /Sesión en euros/ }),
+        );
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+
+      expect(request).toHaveBeenCalledWith(CART_PATH, Method.PUT, {
+        body: expect.objectContaining({
+          currencyCode: "EUR",
+          sessionIds: form.disableSessionSelection ? [] : ["s9"],
+          mealIds: [],
+        }),
+      });
+    },
+  );
+
+  it("closes a draft when its form has no currency left for the person", async () => {
+    renderView(
+      {
+        [`GET public/form/${TEST_FORM.id}`]: () =>
+          Promise.resolve({
+            ...TEST_FORM,
+            currencies: TEST_FORM.currencies.filter((c) => c.isDefault),
+          }),
+      },
+      { ...TEST_CART, audience: "FOREIGNER", currencyCode: "USD" },
+    );
+
+    expect(
+      await screen.findByText("Este formulario ya no acepta inscripciones."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Pagar|Actualizar/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("cancels an online payment and goes back to the cart", async () => {

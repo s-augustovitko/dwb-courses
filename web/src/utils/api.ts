@@ -31,7 +31,7 @@ export const errorMessageMapping: Record<string, string> = {
   CART_CHANGED:
     "Los precios de tu inscripción cambiaron. Revisa el nuevo total y vuelve a intentarlo.",
   SELECTION_CHANGED:
-    "Parte de tu selección ya no está disponible y la quitamos de tu inscripción. Revisa el nuevo total y vuelve a intentarlo.",
+    "Tu selección cambió porque el formulario se actualizó. Revisa tus sesiones, comidas y el nuevo total, y vuelve a intentarlo.",
   SELECTION_UNAVAILABLE:
     "Tu selección ya no está disponible (moneda o sesiones). Elige otra y vuelve a intentarlo.",
   RATE_LIMIT:

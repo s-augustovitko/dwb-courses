@@ -104,8 +104,10 @@
           when: not litestream
           block:
             - name: Stop Litestream
-              ansible.builtin.command: systemctl --user stop litestream.service
-              changed_when: false
+              ansible.builtin.systemd_service:
+                name: litestream.service
+                scope: user
+                state: stopped
               failed_when: false
 
             - name: Litestream secrets and configuration
@@ -170,6 +172,10 @@
           register: loaded
           changed_when: "'loaded' in loaded.stdout_lines"
 
+        - name: Images changed
+          ansible.builtin.set_fact:
+            images_changed: "{{ loaded is changed }}"
+
         # One release: when any image is new every image moves, so rollback swaps a matching pair
         - name: Current and previous images
           ansible.builtin.shell: |
@@ -178,7 +184,8 @@
             if podman image exists "$image:current"; then podman tag "$image:current" "$image:previous"; fi
             podman tag "$image:{{ lookup('env', 'TAG') }}" "$image:current"
           loop: "{{ images }}"
-          when: loaded is changed
+          when: images_changed
+          changed_when: true
           register: moved
 
         - name: Uploaded tags
@@ -206,6 +213,7 @@
         - name: Previous images
           ansible.builtin.command: "podman tag localhost/dwb-courses-{{ item }}:previous localhost/dwb-courses-{{ item }}:current"
           loop: "{{ (moved | default({})).results | default([]) | selectattr('changed') | map(attribute='item') }}"
+          changed_when: true
           failed_when: false
 
         # Once the images moved, the running release is also the previous one, so a rollback restarts it
@@ -221,6 +229,7 @@
             {% else %}
             rm -rf {{ release }}/incoming
             {% endif %}
+          changed_when: true
 
         - name: Certificates of the previous Caddy
           ansible.builtin.include_tasks: tasks/caddy_data.yml
@@ -248,6 +257,7 @@
         {% else %}
         rm -rf {{ release }}/incoming
         {% endif %}
+      changed_when: true
 
     - name: Unused images
       ansible.builtin.command: podman image prune -f

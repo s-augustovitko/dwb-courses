@@ -1,8 +1,9 @@
 # Local payments
 
 `make run` never calls Culqi. A WireMock container (`local/culqi`) answers the API's Culqi calls,
-and https://culqi.localhost:3000 serves stand-ins for Culqi's checkout and 3DS scripts. Any
-`CULQI_*` values in `env/local.env` work. The browser must trust Caddy's local root CA
+and https://culqi.localhost:3000 serves stand-ins for Culqi's checkout and 3DS scripts. In
+`env/local.env`, `CULQI_RSA_PUBLIC_KEY` must be a valid RSA public key (`env/example.env` says how
+to generate one); any other `CULQI_*` values work. The browser must trust Caddy's local root CA
 (`local/caddy_data/caddy/pki/authorities/local/root.crt`), or the scripts fail to load.
 
 The checkout asks for a card number (spaces allowed) and nothing else: no expiry, CVV or email.

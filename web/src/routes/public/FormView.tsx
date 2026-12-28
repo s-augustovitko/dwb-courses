@@ -61,9 +61,14 @@ const FormContent: Component<{
   const audience = () =>
     picked() ?? (audiences().length === 1 ? audiences()[0] : null);
 
+  // Every registration holds a session, even when the form includes them all without showing them.
   const available = () =>
-    audiences().length > 0 &&
-    (props.form.sessions.length > 0 || props.form.disableSessionSelection);
+    audiences().length > 0 && props.form.sessions.length > 0;
+
+  const unavailableText = () =>
+    props.form.sessions.length === 0
+      ? "Este formulario aún no tiene sesiones disponibles."
+      : "Este formulario no está disponible por ahora.";
 
   // The cart's page needs the new token, so registering waits for the API.
   const register = action(function* (payload: Record<string, unknown>) {
@@ -105,10 +110,7 @@ const FormContent: Component<{
         </p>
       </Show>
 
-      <Show
-        when={available()}
-        fallback={<p>Este formulario no está disponible por ahora.</p>}
-      >
+      <Show when={available()} fallback={<p>{unavailableText()}</p>}>
         <Show
           when={audience()}
           fallback={<AudiencePicker form={props.form} onPick={setPicked} />}

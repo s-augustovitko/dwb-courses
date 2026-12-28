@@ -124,28 +124,56 @@ describe("PublicFormView", () => {
   });
 
   it.each([
-    { name: "without sessions", disableSessionSelection: false, want: false },
+    { name: "every session included", form: { disableSessionSelection: true } },
     {
-      name: "without sessions nor session selection",
-      disableSessionSelection: true,
-      want: true,
+      name: "every session and meal included",
+      form: { disableSessionSelection: true, disableMealSelection: true },
     },
-  ])(
-    "offers a form only when it can be completed: $name",
-    async ({ disableSessionSelection, want }) => {
-      renderView({}, { ...TEST_FORM, sessions: [], disableSessionSelection });
-      await screen.findByRole("heading", { name: TEST_FORM.title });
+    {
+      name: "every session included and no meals",
+      form: { disableSessionSelection: true, meals: [] },
+    },
+    { name: "sessions to pick and no meals", form: { meals: [] } },
+  ])("offers a form with $name", async ({ form }) => {
+    renderView({}, { ...TEST_FORM, ...form });
 
-      expect(Boolean(screen.queryByRole("button", { name: /Local/ }))).toBe(
-        want,
-      );
-      expect(
-        Boolean(
-          screen.queryByText("Este formulario no está disponible por ahora."),
-        ),
-      ).toBe(!want);
+    expect(
+      await screen.findByRole("button", { name: /Local/ }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: "without sessions to pick",
+      form: { sessions: [] },
+      want: "Este formulario aún no tiene sesiones disponibles.",
     },
-  );
+    {
+      name: "that includes every session but has none",
+      form: { sessions: [], disableSessionSelection: true },
+      want: "Este formulario aún no tiene sesiones disponibles.",
+    },
+    {
+      name: "that includes every session but none has a price",
+      form: {
+        disableSessionSelection: true,
+        sessions: TEST_FORM.sessions.map((s) => ({ ...s, prices: [] })),
+      },
+      want: "Este formulario no está disponible por ahora.",
+    },
+    {
+      name: "without currencies",
+      form: { currencies: [] },
+      want: "Este formulario no está disponible por ahora.",
+    },
+  ])("does not offer a form $name", async ({ form, want }) => {
+    renderView({}, { ...TEST_FORM, ...form });
+
+    expect(await screen.findByText(want)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Local/ }),
+    ).not.toBeInTheDocument();
+  });
 
   it.each([
     { name: "first name", label: /Nombres/, want: "given-name" },
@@ -450,6 +478,20 @@ describe("PublicFormView", () => {
       Method.POST,
       { body: expect.anything() },
     );
+  });
+
+  it("moves the focus to the page when the review opens and closes", async () => {
+    renderView();
+    await pickLocal();
+    await fillPerson();
+    await fillSelection();
+
+    await review();
+    await screen.findByText("Revisa tu inscripción");
+    expect(screen.getByRole("main")).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByRole("main")).toHaveFocus();
   });
 
   it("goes back to the fields with their values", async () => {

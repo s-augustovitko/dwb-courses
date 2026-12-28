@@ -3,11 +3,15 @@
 monitor_host: monitor.137-184-97-156.sslip.io
 litestream: false
 # Idle (~70 MB), a full 32 MiB session cache and one 64 MiB Argon2id hash
-gomemlimit: 176MiB
+gomemlimit:
+  api: 176MiB
+  caddy: 96MiB
+  litestream: 72MiB
+  dozzle: 36MiB
 # Memory: above the peak measured under a full load test.
 # CPU: weights only (--cpu-shares), never a hard limit.
 podman_args:
-  api: --memory=224m --cpu-shares=2048
-  caddy: --memory=128m --cpu-shares=1024
-  litestream: --memory=96m --cpu-shares=512
-  dozzle: --memory=48m --cpu-shares=256
+  api: --memory=224m --memory-swap=224m --cpu-shares=2048
+  caddy: --memory=128m --memory-swap=128m --cpu-shares=1024
+  litestream: --memory=96m --memory-swap=96m --cpu-shares=512
+  dozzle: --memory=48m --memory-swap=48m --cpu-shares=256

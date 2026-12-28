@@ -1,0 +1,11 @@
+title = "dwb-courses"
+minVersion = "8.30.0"
+
+[extend]
+useDefault = true
+
+# Allowed only with a reason; everything else is a finding. The working-tree scan adds the
+# gitignored local files in .gitleaks-dir.toml, so history is never allowlisted by path.
+[[allowlists]]
+description = "Made-up Culqi card tokens in the tests"
+regexes = ['''^tkn_(live|test)_0123456789abcdef$''']

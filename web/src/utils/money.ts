@@ -52,17 +52,10 @@ export function parseMoneyToCents(text: string): number | null {
   return cents <= MAX_CENTS ? cents : null;
 }
 
-/** Strips what can't be part of a money amount as it is typed (max 2 decimals). */
-export function sanitizeMoneyText(text: string): string {
-  const [whole = "", ...rest] = text
-    .replace(",", ".")
-    .replace(/[^\d.]/g, "")
-    .split(".");
-  const wholeDigits = whole.slice(0, 7);
-  return rest.length > 0
-    ? `${wholeDigits}.${rest.join("").slice(0, 2)}`
-    : wholeDigits;
-}
+/** Strips what can't be part of an amount as it is typed. Extra digits and separators stay, so
+ * "1,500.00" is reported as invalid instead of becoming 1.50. */
+export const sanitizeMoneyText = (text: string): string =>
+  text.replaceAll(",", ".").replace(/[^\d.]/g, "");
 
 /** One price per form currency from the amount inputs, since the API replaces the whole list. */
 export function toPrices(

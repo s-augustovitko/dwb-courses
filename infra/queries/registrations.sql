@@ -36,19 +36,6 @@ JOIN order_totals t ON t.order_id = o.id
 WHERE o.access_token_hash = ?
 LIMIT 1;
 
--- name: CountUnselectedActiveSessions :one
--- Active sessions of the form that the submission did not select (0 means every open session is selected).
-SELECT COUNT(*) AS count
-FROM sessions s
-WHERE
-    s.form_id = ?
-    AND s.is_active = TRUE
-    AND s.id NOT IN (
-        SELECT session_id
-        FROM submission_sessions
-        WHERE submission_id = ?
-    );
-
 -- name: SetOrderPending :exec
 UPDATE orders
 SET

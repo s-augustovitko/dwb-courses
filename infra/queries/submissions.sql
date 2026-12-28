@@ -66,18 +66,19 @@ INSERT INTO submission_sessions (
 );
 
 -- name: LinkAllActiveSessionsToSubmission :exec
--- For forms with disable_session_selection: links every active session of the form.
+-- For forms with disable_session_selection: links every active session priced in the currency.
 INSERT INTO submission_sessions (
     submission_id,
     session_id
 )
 SELECT
-    ?,
-    id
-FROM sessions
+    @submission_id,
+    s.id
+FROM sessions s
+JOIN session_prices sp ON sp.session_id = s.id AND sp.currency_code = @currency_code
 WHERE
-    form_id = ?
-    AND is_active = TRUE;
+    s.form_id = @form_id
+    AND s.is_active = TRUE;
 
 -- name: RemoveSubmissionSession :exec
 DELETE FROM submission_sessions
@@ -93,7 +94,8 @@ WHERE submission_id = ?;
 -- name: ListSubmissionSessionIds :many
 SELECT session_id
 FROM submission_sessions
-WHERE submission_id = ?;
+WHERE submission_id = ?
+ORDER BY session_id;
 
 -- name: AddSubmissionMeal :exec
 INSERT INTO submission_meals (
@@ -104,18 +106,19 @@ INSERT INTO submission_meals (
 );
 
 -- name: LinkAllActiveMealsToSubmission :exec
--- For forms with disable_meal_selection: links every active meal of the form.
+-- For forms with disable_meal_selection: links every active meal priced in the currency.
 INSERT INTO submission_meals (
     submission_id,
     meal_id
 )
 SELECT
-    ?,
-    id
-FROM meals
+    @submission_id,
+    m.id
+FROM meals m
+JOIN meal_prices mp ON mp.meal_id = m.id AND mp.currency_code = @currency_code
 WHERE
-    form_id = ?
-    AND is_active = TRUE;
+    m.form_id = @form_id
+    AND m.is_active = TRUE;
 
 -- name: RemoveSubmissionMeal :exec
 DELETE FROM submission_meals
@@ -131,4 +134,5 @@ WHERE submission_id = ?;
 -- name: ListSubmissionMealIds :many
 SELECT meal_id
 FROM submission_meals
-WHERE submission_id = ?;
+WHERE submission_id = ?
+ORDER BY meal_id;

@@ -23,30 +23,42 @@ export function priceIn(item: Priced, currencyCode: string): number {
   );
 }
 
-function chosenOptions(
-  options: PublicOption[],
-  ids: string[],
-  all: boolean,
-): PublicOption[] {
-  return all ? options : options.filter((o) => ids.includes(o.id));
-}
-
-/** The sessions and meals the order will hold: a section without selection holds them all. */
-export function chosenItems(
-  form: PublicForm,
-  sessionIds: string[],
-  mealIds: string[],
-): PublicOption[] {
-  return [
-    ...chosenOptions(form.sessions, sessionIds, form.disableSessionSelection),
-    ...chosenOptions(form.meals, mealIds, form.disableMealSelection),
-  ];
-}
-
 /** Options that have no price in the currency cannot be ordered, discounts are not offered. */
 export function isPriced(item: Priced, currencyCode: string): boolean {
   return item.prices.some((p) => p.currencyCode === currencyCode);
 }
+
+type Picked = {
+  currencyCode: string;
+  sessionIds: string[];
+  mealIds: string[];
+};
+
+/** The sessions the order will hold: without selection, all those with a price. */
+export function chosenSessions(
+  form: PublicForm,
+  picked: Picked,
+): PublicOption[] {
+  return form.sessions.filter((session) =>
+    form.disableSessionSelection
+      ? isPriced(session, picked.currencyCode)
+      : picked.sessionIds.includes(session.id),
+  );
+}
+
+/** The meals the order will hold: without selection, all those with a price. */
+export function chosenMeals(form: PublicForm, picked: Picked): PublicOption[] {
+  return form.meals.filter((meal) =>
+    form.disableMealSelection
+      ? isPriced(meal, picked.currencyCode)
+      : picked.mealIds.includes(meal.id),
+  );
+}
+
+export const chosenItems = (form: PublicForm, picked: Picked) => [
+  ...chosenSessions(form, picked),
+  ...chosenMeals(form, picked),
+];
 
 export const sumCents = (lines: CartLine[]) =>
   lines.reduce((sum, line) => sum + line.amountCents, 0);
@@ -56,10 +68,7 @@ export const cartBalance = (cart: Cart) => cart.totalCents - cart.paidCents;
 export const cartSettled = (cart: Cart) =>
   cart.status === "PAID" || cart.status === "PARTIALLY_REFUNDED";
 
-type Chosen = {
-  currencyCode: string;
-  sessionIds: string[];
-  mealIds: string[];
+type Chosen = Picked & {
   donationText: string;
   /** Staff price per item id: empty keeps the catalog price. */
   overrides?: Record<string, string | undefined>;
@@ -97,22 +106,11 @@ export function estimateOrder(
   chosen: Chosen,
 ): { order: OrderLines; missed: MissedDiscount[] } {
   const { currencyCode } = chosen;
-  const sessions = toLines(
-    chosenOptions(
-      form.sessions,
-      chosen.sessionIds,
-      form.disableSessionSelection,
-    ),
-    chosen,
-    true,
-  );
-  const meals = toLines(
-    chosenOptions(form.meals, chosen.mealIds, form.disableMealSelection),
-    chosen,
-    false,
-  );
+  const sessions = toLines(chosenSessions(form, chosen), chosen, true);
+  const meals = toLines(chosenMeals(form, chosen), chosen, false);
   const allSessions =
-    sessions.length > 0 && sessions.length === form.sessions.length;
+    sessions.length > 0 &&
+    (form.disableSessionSelection || sessions.length === form.sessions.length);
 
   const discounts: CartLine[] = [];
   const missed: MissedDiscount[] = [];

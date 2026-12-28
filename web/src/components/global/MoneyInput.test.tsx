@@ -7,7 +7,7 @@ describe("MoneyInput", () => {
   it.each([
     { name: "letters", input: "12abc", want: "12" },
     { name: "comma", input: "3,5", want: "3.5" },
-    { name: "extra decimals", input: "1.999", want: "1.99" },
+    { name: "currency symbol", input: "S/ 20", want: "20" },
   ])(
     "drops what can't be money as it is typed: $name",
     async ({ input, want }) => {

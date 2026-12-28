@@ -33,6 +33,7 @@
         podman tag "$image:next" "$image:previous"
         podman rmi "$image:next"
       loop: "{{ images }}"
+      changed_when: true
 
     - name: Swap current and previous units and config
       ansible.builtin.shell: |
@@ -43,6 +44,7 @@
         mv {{ release }}/previous/units {{ units }}
         mv {{ release }}/previous/config.yaml {{ home }}/app/
         rm -rf {{ release }}/previous && mv {{ release }}/next {{ release }}/previous
+      changed_when: true
 
     - name: Certificates of the Caddy that runs next
       ansible.builtin.include_tasks: tasks/caddy_data.yml

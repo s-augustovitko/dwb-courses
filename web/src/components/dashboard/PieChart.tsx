@@ -19,7 +19,7 @@ import {
 } from "./chartist";
 import type { ChartColor } from "./pivot";
 
-export type PieSlice = { name: string; color: ChartColor; value: number };
+type PieSlice = { name: string; color: ChartColor; value: number };
 
 type Props = {
   title: string;

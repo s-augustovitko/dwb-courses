@@ -157,6 +157,92 @@ func TestCreateAppliesAutomaticDiscounts(t *testing.T) {
 	}
 }
 
+func TestCreateLeavesOutIncludedItemsWithoutAPrice(t *testing.T) {
+	t.Parallel()
+
+	const (
+		unpriceOneSession = "DELETE FROM session_prices WHERE session_id = " +
+			"(SELECT id FROM sessions ORDER BY id LIMIT 1)"
+		unpriceOneMeal = "DELETE FROM meal_prices WHERE meal_id = " +
+			"(SELECT id FROM meals ORDER BY id LIMIT 1)"
+	)
+
+	hidden := []formFlag{flagAllSessions, flagAllMeals}
+
+	tests := []struct {
+		name         string
+		unprice      string
+		dietary      string
+		wantSessions int
+		wantMeals    int
+		wantTotal    int64
+	}{
+		{
+			"nothing without a price", "SELECT 1", vegetarian,
+			2, 2, 2*sessionPEN + 2*mealPEN - 2000,
+		},
+		{
+			"a session", unpriceOneSession, vegetarian,
+			1, 2, sessionPEN + 2*mealPEN - 2000,
+		},
+		{
+			"a meal", unpriceOneMeal, vegetarian,
+			2, 1, 2*sessionPEN + mealPEN - 2000,
+		},
+		{
+			"every meal, so no dietary preference",
+			"DELETE FROM meal_prices", "",
+			2, 0, 2*sessionPEN - 2000,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newTestApp(t)
+			form := app.seedForm(t, formWith(2, 2, hidden...))
+			app.seedDiscounts(t, form.id,
+				[]testDiscount{{allSessions, 2000, "0", false}})
+			app.exec(t, tt.unprice)
+
+			body := app.validBody(t, form)
+			body.SessionIDs, body.DietaryPreference = nil, tt.dietary
+
+			cart := app.createDraft(t, body).Cart
+
+			if len(cart.Sessions) != tt.wantSessions ||
+				len(cart.Meals) != tt.wantMeals ||
+				len(cart.Discounts) != 1 || cart.TotalCents != tt.wantTotal {
+				t.Errorf("cart = %d sessions, %d meals, %d discounts, "+
+					"total %d; want %d, %d, 1, %d",
+					len(cart.Sessions), len(cart.Meals), len(cart.Discounts),
+					cart.TotalCents, tt.wantSessions, tt.wantMeals,
+					tt.wantTotal)
+			}
+		})
+	}
+}
+
+func TestCreateNeedsEverySessionToPickForItsDiscount(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t)
+	form := app.seedForm(t, formWith(2, 0))
+	app.seedDiscounts(t, form.id,
+		[]testDiscount{{allSessions, 2000, "0", false}})
+	app.exec(t, "DELETE FROM session_prices WHERE session_id = ?",
+		form.sessions[1][:])
+
+	body := app.validBody(t, form)
+	oneSession(&body, form)
+
+	cart := app.createDraft(t, body).Cart
+	if len(cart.Discounts) != 0 || cart.TotalCents != sessionPEN {
+		t.Errorf("cart = %d discounts, total %d; want 0, %d",
+			len(cart.Discounts), cart.TotalCents, sessionPEN)
+	}
+}
+
 func TestUpdateDropsADiscountTheSelectionLost(t *testing.T) {
 	t.Parallel()
 

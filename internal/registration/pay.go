@@ -43,9 +43,10 @@ type authentication3DSRequest struct {
 type payRequest struct {
 	TokenPath
 
-	TokenID           string                    `json:"tokenId"        validate:"required,max=64,printascii"`
-	DeviceID          string                    `json:"deviceId"       validate:"required,uuid4_rfc4122"`
-	Authentication3DS *authentication3DSRequest `json:"authentication" validate:"omitempty"`
+	TokenID             string                    `json:"tokenId"             validate:"required,max=64,printascii"`
+	DeviceID            string                    `json:"deviceId"            validate:"required,uuid4_rfc4122"`
+	ExpectedAmountCents int64                     `json:"expectedAmountCents" validate:"required,min=1"`
+	Authentication3DS   *authentication3DSRequest `json:"authentication"      validate:"omitempty"`
 }
 
 type payResponse struct {
@@ -127,6 +128,11 @@ func (s server) payLocked(c fiber.Ctx, body payRequest) (payResponse, error) {
 		return payResponse{}, err
 	}
 
+	// The person agreed to the amount shown, which may be out of date.
+	if attempt.balance != body.ExpectedAmountCents {
+		return payResponse{}, ErrCartChanged
+	}
+
 	logger := s.Logger(c).With(slog.String("order", attempt.orderText))
 
 	if attempt.order.PaymentPendingAt.Valid {
@@ -163,7 +169,7 @@ func (s server) loadPayAttempt(
 		return payAttempt{}, ErrFormClosed
 	}
 
-	if err := requireSelection(ctx, q, form, sub.ID); err != nil {
+	if err := requireItems(ctx, q, sub.ID); err != nil {
 		return payAttempt{}, err
 	}
 

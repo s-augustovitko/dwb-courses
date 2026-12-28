@@ -67,7 +67,7 @@ describe("runAction", () => {
       },
       want: {
         message:
-          "Parte de tu selección ya no está disponible y la quitamos de tu inscripción. Revisa el nuevo total y vuelve a intentarlo.",
+          "Tu selección cambió porque el formulario se actualizó. Revisa tus sesiones, comidas y el nuevo total, y vuelve a intentarlo.",
         conflict: true,
       },
     },

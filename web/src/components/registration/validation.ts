@@ -19,10 +19,9 @@ import {
   REQUIRED,
   toBackendDate,
 } from "~/utils";
-import { chosenItems } from "./pricing";
+import { chosenItems, chosenMeals } from "./pricing";
 
 export const NO_SESSION_ERROR = "Selecciona al menos una sesión";
-const NO_MEAL_ERROR = "Selecciona al menos una comida";
 export const NO_ITEMS_ERROR = "Selecciona al menos una sesión o comida";
 const NO_DIETARY_ERROR = "Selecciona la preferencia de comida";
 
@@ -222,17 +221,16 @@ export const overridesField = (itemIds: string[], selectedIds: string[]) =>
     ),
   );
 
-// Mirrors requireSelection and storeDietary in internal/registration/selection.go.
+// Mirrors requireSession and storeDietary in internal/registration/selection.go.
 // Fields of a section the form hides keep their initial input.
 export const selectionSchema = (form: PublicForm) =>
   v.lazy((input) => {
-    const mealsRequired =
-      form.disableSessionSelection &&
-      form.sessions.length === 0 &&
-      !form.disableMealSelection;
-    const hasMeals = form.disableMealSelection
-      ? form.meals.length > 0
-      : inputField<string[]>(input, "mealIds", []).length > 0;
+    const picked = {
+      currencyCode: inputField<string>(input, "currencyCode", ""),
+      sessionIds: inputField<string[]>(input, "sessionIds", []),
+      mealIds: inputField<string[]>(input, "mealIds", []),
+    };
+    const hasMeals = chosenMeals(form, picked).length > 0;
 
     // In screen order, like personSchema.
     return v.object({
@@ -251,21 +249,11 @@ export const selectionSchema = (form: PublicForm) =>
       mealMode: selectionModeField(
         !form.disableMealSelection && form.meals.length > 0,
       ),
-      mealIds: v.optional(
-        v.pipe(
-          itemIdsField(),
-          v.check((ids) => !mealsRequired || ids.length > 0, NO_MEAL_ERROR),
-        ),
-        [],
-      ),
+      mealIds: v.optional(itemIdsField(), []),
       dietaryPreference: v.optional(dietaryField(hasMeals), ""),
       overrides: overridesField(
         [...form.sessions, ...form.meals].map((item) => item.id),
-        chosenItems(
-          form,
-          inputField<string[]>(input, "sessionIds", []),
-          inputField<string[]>(input, "mealIds", []),
-        ).map((item) => item.id),
+        chosenItems(form, picked).map((item) => item.id),
       ),
       donationText: v.optional(optionalMoneyField(form.maxDonationCents), ""),
     });

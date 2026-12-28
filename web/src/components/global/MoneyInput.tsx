@@ -4,7 +4,7 @@ import { Input } from "./Input";
 
 type Props = Omit<ComponentProps<typeof Input>, "type" | "inputmode" | "step">;
 
-/** Text input that drops invalid characters and extra decimals as they are typed. */
+/** Text input that drops invalid characters as they are typed. */
 export const MoneyInput: Component<Props> = (props) => (
   <Input
     {...props}

@@ -59,6 +59,30 @@ func TestLogOutRevokesTheSession(t *testing.T) {
 	}
 }
 
+// Browsers ignore a __Host- cookie without Secure and Path=/.
+func TestLogOutExpiresTheCookieInTheBrowser(t *testing.T) {
+	t.Parallel()
+
+	app, _ := newApp(t, nil)
+	cookie, _ := app.Login(t, auth.RoleReader)
+
+	res := app.Do(t, apitest.Request{
+		Method: http.MethodDelete,
+		Path:   logoutPath,
+		Body:   nil,
+		Cookie: cookie,
+	})
+
+	cleared := sessionCookie(app, res)
+	if cleared == nil || cleared.MaxAge >= 0 || cleared.Path != "/" ||
+		!cleared.Secure {
+		t.Errorf(
+			"log out cookie = %+v, want it expired with Path=/ and Secure",
+			cleared,
+		)
+	}
+}
+
 func TestLogOutWithoutSessionSucceeds(t *testing.T) {
 	t.Parallel()
 

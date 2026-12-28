@@ -1,0 +1,11 @@
+title = "dwb-courses working tree"
+minVersion = "8.30.0"
+
+# The history scan uses .gitleaks.toml alone, so a secret committed in one of these paths is
+# still reported by `gitleaks git`.
+[extend]
+path = ".gitleaks.toml"
+
+[[allowlists]]
+description = "Gitignored local and deploy files, never committed: disposable local secrets and a local CA"
+paths = ['''^env/.*\.env$''', '''^local/caddy_data/''']

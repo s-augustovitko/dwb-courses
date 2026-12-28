@@ -25,8 +25,9 @@ const (
 
 // payBody is the POST /public/registration/:token/pay body.
 type payBody struct {
-	TokenID  string `json:"tokenId"`
-	DeviceID string `json:"deviceId"`
+	TokenID             string `json:"tokenId"`
+	DeviceID            string `json:"deviceId"`
+	ExpectedAmountCents int64  `json:"expectedAmountCents"`
 }
 
 type payJSON struct {
@@ -34,7 +35,15 @@ type payJSON struct {
 	Message string `json:"message"`
 }
 
-var validPay = payBody{TokenID: cardToken, DeviceID: deviceID}
+var validPay = expectingPay(sessionPEN)
+
+func expectingPay(amountCents int64) payBody {
+	return payBody{
+		TokenID:             cardToken,
+		DeviceID:            deviceID,
+		ExpectedAmountCents: amountCents,
+	}
+}
 
 // payableDraft is a draft of one session in soles, ready to pay online.
 func payableDraft(t *testing.T, app testApp) createJSON {
@@ -205,6 +214,30 @@ func TestPayChargesTheBalanceAndSettlesTheOrder(t *testing.T) {
 	}
 }
 
+func TestPayChargesAMealsOnlyRegistration(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t)
+	app.gateway.result.AmountCents = mealPEN
+	form := app.seedForm(t, formWith(1, 1))
+	body := app.validBody(t, form)
+	withTheMeal(&body, form)
+
+	created := app.createDraft(t, body)
+	app.submitDraft(t, created.Token)
+	// As staff can leave it.
+	app.exec(t, "DELETE FROM submission_sessions")
+	app.exec(t, "DELETE FROM order_session_items")
+
+	res := app.post(t, payPath(created.Token), expectingPay(mealPEN))
+	if res.Status != http.StatusOK || res.Message != successMessage ||
+		len(app.gateway.chargeRequests()) != 1 {
+		t.Errorf("pay a meals-only registration = %d %s, %d charges; "+
+			"want 200 Success, 1 charge",
+			res.Status, res.Message, len(app.gateway.chargeRequests()))
+	}
+}
+
 func TestPayNeverChargesTwice(t *testing.T) {
 	t.Parallel()
 
@@ -239,36 +272,72 @@ func TestPayRejects(t *testing.T) {
 		{
 			"an invalid card token",
 			noPayPreparation,
-			payBody{TokenID: "abc", DeviceID: deviceID},
+			payBody{
+				TokenID: "abc", DeviceID: deviceID,
+				ExpectedAmountCents: sessionPEN,
+			},
 			http.StatusBadRequest, api.ErrorTypeBadRequest,
 			createdToken,
 		},
 		{
 			"a card token past 64 characters",
 			noPayPreparation,
-			payBody{TokenID: strings.Repeat("a", 65), DeviceID: deviceID},
+			payBody{
+				TokenID: strings.Repeat("a", 65), DeviceID: deviceID,
+				ExpectedAmountCents: sessionPEN,
+			},
 			http.StatusBadRequest, api.ErrorTypeBadRequest,
 			createdToken,
 		},
 		{
 			"a card token with a line break",
 			noPayPreparation,
-			payBody{TokenID: cardToken + "\n", DeviceID: deviceID},
+			payBody{
+				TokenID: cardToken + "\n", DeviceID: deviceID,
+				ExpectedAmountCents: sessionPEN,
+			},
 			http.StatusBadRequest, api.ErrorTypeBadRequest,
 			createdToken,
 		},
 		{
 			"an empty card token",
 			noPayPreparation,
-			payBody{TokenID: "", DeviceID: deviceID},
+			payBody{
+				TokenID: "", DeviceID: deviceID,
+				ExpectedAmountCents: sessionPEN,
+			},
 			http.StatusBadRequest, api.ErrorTypeBadRequest,
 			createdToken,
 		},
 		{
 			"a device id that is not a UUID",
 			noPayPreparation,
-			payBody{TokenID: cardToken, DeviceID: "device"},
+			payBody{
+				TokenID: cardToken, DeviceID: "device",
+				ExpectedAmountCents: sessionPEN,
+			},
 			http.StatusBadRequest, api.ErrorTypeBadRequest,
+			createdToken,
+		},
+		{
+			"no expected amount",
+			noPayPreparation,
+			expectingPay(0),
+			http.StatusBadRequest, api.ErrorTypeBadRequest,
+			createdToken,
+		},
+		{
+			"an expected amount below the balance",
+			noPayPreparation,
+			expectingPay(sessionPEN - 1),
+			http.StatusConflict, api.ErrorTypeCartChanged,
+			createdToken,
+		},
+		{
+			"an expected amount above the balance",
+			noPayPreparation,
+			expectingPay(sessionPEN + 1),
+			http.StatusConflict, api.ErrorTypeCartChanged,
 			createdToken,
 		},
 		{

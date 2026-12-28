@@ -144,7 +144,11 @@ func TestPayChargesTheNewTotalOnceTheCartWasRefreshed(t *testing.T) {
 	})
 
 	first := app.post(t, payPath(created.Token), validPay)
-	second := app.post(t, payPath(created.Token), validPay)
+	second := app.post(
+		t,
+		payPath(created.Token),
+		expectingPay(sessionPEN+1000),
+	)
 
 	charges := app.gateway.chargeRequests()
 	if first.Status != http.StatusConflict || second.Status != http.StatusOK ||
@@ -376,7 +380,11 @@ func TestPayDropsWhatTheFormNoLongerOffers(t *testing.T) {
 			app.gateway.result.AmountCents = tt.wantTotal
 			created := app.cleanupDraft(t, tt)
 
-			res := app.post(t, payPath(created.Token), validPay)
+			res := app.post(
+				t,
+				payPath(created.Token),
+				expectingPay(tt.wantTotal),
+			)
 
 			app.checkCleanedCart(t, created.Token, tt, res)
 		})
@@ -404,5 +412,127 @@ func TestSubmitConfirmsOnceTheSelectionWasCleaned(t *testing.T) {
 			"then 200 (1 queued)",
 			first.Status, first.Message, queuedAfterFirst, second.Status,
 			len(app.jobs.confirmations()), selectionChanged)
+	}
+}
+
+// includedCase is a draft of a form that includes its session, and its meals
+// if it has any, to which the change statement adds one more of kind.
+type includedCase struct {
+	name         string
+	meals        int
+	kind         string
+	change       string
+	wantStatus   int
+	wantMessage  string
+	wantSessions int
+	wantMeals    int
+	wantTotal    int64
+}
+
+var includedCases = []includedCase{
+	{
+		"a priced session", 1, sessionItem, noChange,
+		http.StatusConflict, selectionChanged,
+		2, 1, 2*sessionPEN + mealPEN,
+	},
+	{
+		"a free session", 1, sessionItem,
+		"UPDATE session_prices SET amount_cents = 0 WHERE session_id = " +
+			"(SELECT id FROM sessions ORDER BY rowid DESC LIMIT 1)",
+		http.StatusConflict, selectionChanged,
+		2, 1, sessionPEN + mealPEN,
+	},
+	{
+		"a session without a price", 1, sessionItem,
+		"DELETE FROM session_prices WHERE session_id = " +
+			"(SELECT id FROM sessions ORDER BY rowid DESC LIMIT 1)",
+		http.StatusOK, successMessage,
+		1, 1, sessionPEN + mealPEN,
+	},
+	{
+		"a free meal", 1, mealItem,
+		"UPDATE meal_prices SET amount_cents = 0 WHERE meal_id = " +
+			"(SELECT id FROM meals ORDER BY rowid DESC LIMIT 1)",
+		http.StatusConflict, selectionChanged,
+		1, 2, sessionPEN + mealPEN,
+	},
+	{
+		"a first meal, which needs a dietary preference", 0, mealItem, noChange,
+		http.StatusConflict, selectionUnavailable,
+		1, 0, sessionPEN,
+	},
+}
+
+func (a testApp) draftBeforeAnAddedItem(
+	t *testing.T, tt includedCase,
+) createJSON {
+	t.Helper()
+
+	form := a.seedForm(t, formWith(1, tt.meals, flagAllSessions, flagAllMeals))
+	body := a.validBody(t, form)
+	body.DietaryPreference = vegetarian
+
+	created := a.createDraft(t, body)
+	a.seedItem(t, form.id, tt.kind)
+	a.exec(t, tt.change)
+
+	return created
+}
+
+func (a testApp) checkIncludedCart(
+	t *testing.T, token string, tt includedCase, res apitest.Response,
+) {
+	t.Helper()
+
+	var cart cartJSON
+	decode(t, a.get(t, publicPath+"/"+token), &cart)
+
+	if res.Status != tt.wantStatus || res.Message != tt.wantMessage ||
+		len(cart.Sessions) != tt.wantSessions ||
+		len(cart.Meals) != tt.wantMeals || cart.TotalCents != tt.wantTotal {
+		t.Errorf("after adding %s = %d %q, %d sessions, %d meals, total %d; "+
+			"want %d %q, %d sessions, %d meals, total %d",
+			tt.name, res.Status, res.Message, len(cart.Sessions),
+			len(cart.Meals), cart.TotalCents, tt.wantStatus, tt.wantMessage,
+			tt.wantSessions, tt.wantMeals, tt.wantTotal)
+	}
+}
+
+func TestSubmitAsksToReviewItemsIncludedLater(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range includedCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newTestApp(t)
+			created := app.draftBeforeAnAddedItem(t, tt)
+
+			res := app.post(t, publicPath+"/"+created.Token+"/submit", nil)
+
+			app.checkIncludedCart(t, created.Token, tt, res)
+		})
+	}
+}
+
+func TestPayAsksToReviewItemsIncludedLater(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range includedCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newTestApp(t)
+			app.gateway.result.AmountCents = tt.wantTotal
+			created := app.draftBeforeAnAddedItem(t, tt)
+
+			res := app.post(
+				t,
+				payPath(created.Token),
+				expectingPay(tt.wantTotal),
+			)
+
+			app.checkIncludedCart(t, created.Token, tt, res)
+		})
 	}
 }

@@ -64,8 +64,8 @@ flowchart LR
 - **API** owns the SQLite database. River runs the background jobs (emails, reminders, expired
   drafts) on that same database.
 - **Startup order:** `litestream-restore` restores a missing database from the replica, `migrate`
-  applies the migrations, then the API and Litestream start. With Litestream off, the restore
-  step does nothing.
+  applies the migrations, then the API and Litestream start. With Litestream off, its
+  units are not installed and `migrate` runs first.
 - **Payments:** the browser gets a card token from Culqi's scripts and the API charges it. Culqi
   reports payment updates to the public webhook.
 

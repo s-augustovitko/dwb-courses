@@ -3,6 +3,7 @@ import { type Component, Show } from "solid-js";
 import { BusyButton, MoneyInput } from "~/components/global";
 import type { Cart, PublicCurrency, PublicForm } from "~/models";
 import { centsToDecimal, parseMoneyToCents } from "~/utils";
+import { chosenMeals, chosenSessions } from "./pricing";
 import { SelectionFields } from "./SelectionFields";
 import type { Selection, SelectionSchema, SelectionValues } from "./validation";
 
@@ -24,17 +25,29 @@ export function cartSelectionInput(cart: Cart): SelectionValues {
 const sameIds = (a: string[] = [], b: string[] = []) =>
   [...a].sort().join() === [...b].sort().join();
 
-/** Whether the typed selection differs from what the cart holds. */
+/** Whether the typed selection, or what the form includes by itself, differs from the cart. */
 export function selectionDiffers(
   input: Partial<SelectionValues>,
   cart: Cart,
+  form: PublicForm,
 ): boolean {
   const stored = cartSelectionInput(cart);
+  const picked = {
+    currencyCode: input.currencyCode ?? "",
+    sessionIds: input.sessionIds ?? [],
+    mealIds: input.mealIds ?? [],
+  };
+  const sessionIds = form.disableSessionSelection
+    ? chosenSessions(form, picked).map((session) => session.id)
+    : picked.sessionIds;
+  const mealIds = form.disableMealSelection
+    ? chosenMeals(form, picked).map((meal) => meal.id)
+    : picked.mealIds;
   return (
     input.currencyCode !== stored.currencyCode ||
-    !sameIds(input.sessionIds, stored.sessionIds) ||
-    !sameIds(input.mealIds, stored.mealIds) ||
-    (input.mealIds?.length ? input.dietaryPreference : "") !==
+    !sameIds(sessionIds, stored.sessionIds) ||
+    !sameIds(mealIds, stored.mealIds) ||
+    (mealIds.length ? input.dietaryPreference : "") !==
       (stored.mealIds?.length ? stored.dietaryPreference : "") ||
     (parseMoneyToCents(input.donationText?.trim() || "0") ?? -1) !==
       cart.donationCents
@@ -53,6 +66,22 @@ export function offeredSelection<T extends SelectionValues>(
     sessionIds: offered(selection.sessionIds, form.sessions),
     mealIds: offered(selection.mealIds, form.meals),
     donationText: form.disableDonation ? "" : selection.donationText,
+  };
+}
+
+/** The selection, started over in the first currency when its own is no longer offered. */
+export function inOfferedCurrency<T extends SelectionValues>(
+  selection: T,
+  currencies: PublicCurrency[],
+): T {
+  if (currencies.some(({ code }) => code === selection.currencyCode)) {
+    return selection;
+  }
+  return {
+    ...selection,
+    currencyCode: currencies[0]?.code ?? "",
+    sessionIds: [],
+    mealIds: [],
   };
 }
 

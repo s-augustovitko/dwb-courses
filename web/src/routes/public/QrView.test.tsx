@@ -16,10 +16,12 @@ vi.mock(import("~/utils/api"), async (original) => ({
 
 const SUBMITTED: Cart = { ...TEST_CART, status: "PENDING" };
 
-function renderView(cart: Cart = SUBMITTED, confirmed = true) {
+function renderView(cart: Cart = SUBMITTED, qrError?: string) {
   vi.mocked(request).mockImplementation((path) => {
-    if (path === "public/registration/tok/qr" && confirmed) {
-      return Promise.resolve({ orderId: "o1", qrUrl: "https://dwb.pe/qr/o1" });
+    if (path === "public/registration/tok/qr") {
+      return qrError
+        ? Promise.reject(new ApiError(qrError))
+        : Promise.resolve({ orderId: "o1", qrUrl: "https://dwb.pe/qr/o1" });
     }
     if (path === "public/registration/tok") return Promise.resolve(cart);
     return Promise.reject(new ApiError("NOT_FOUND"));
@@ -79,8 +81,12 @@ describe("PublicQrView", () => {
     },
   );
 
-  it("links back to the cart when the registration is not confirmed", async () => {
-    renderView(TEST_CART, false);
+  it.each([
+    { name: "the registration is not confirmed", qrError: "CONFLICT" },
+    { name: "the registration does not exist", qrError: "NOT_FOUND" },
+    { name: "the token is malformed", qrError: "BAD_REQUEST" },
+  ])("links back to the cart when $name", async ({ qrError }) => {
+    renderView(TEST_CART, qrError);
 
     expect(
       await screen.findByText(/No encontramos tu inscripción confirmada/),

@@ -11,7 +11,7 @@ check() {
 		missing=1
 		return
 	fi
-	for key in $(sed -n 's/^\([A-Z_][A-Z0-9_]*\)=.*/\1/p' "$example"); do
+	while IFS= read -r key; do
 		value="$(sed -n "s/^$key=//p" "$file" | tail -n 1)"
 		value="${value#[\"\']}"
 		value="${value%[\"\']}"
@@ -19,7 +19,7 @@ check() {
 			echo "$file: $key is missing or empty" >&2
 			missing=1
 		fi
-	done
+	done < <(sed -n 's/^\([A-Z_][A-Z0-9_]*\)=.*/\1/p' "$example")
 }
 
 check env/deploy.example.env "env/deploy.$1.env"

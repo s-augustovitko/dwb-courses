@@ -238,6 +238,13 @@ func Load(configPath string) (*Config, error) {
 		return nil, err
 	}
 
+	rsaPublicKey, err := parseRSAPublicKey(cfg.Culqi.RSAPublicKey)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Culqi.RSAPublicKey = rsaPublicKey
+
 	if err := validateRequired(cfg); err != nil {
 		return nil, err
 	}

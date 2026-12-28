@@ -8,7 +8,7 @@ import type { Color } from "~/utils";
 
 export type ChartColor = Exclude<Color, "">;
 
-export type ChartSeries = { name: string; color: ChartColor; values: number[] };
+type ChartSeries = { name: string; color: ChartColor; values: number[] };
 
 /** One stacked column per label; groups sit side by side. */
 export type ChartGroup = {
